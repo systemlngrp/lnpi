@@ -1,5 +1,5 @@
 import { useData } from "../hooks/useData";
-import { Material, MaterialIn, Item, Supplier } from "../types";
+import { Company, Material, MaterialIn, Item, Supplier } from "../types";
 import { Fragment, useState, useMemo, useEffect } from "react";
 import { Spinner } from "../components/Spinner";
 
@@ -10,6 +10,7 @@ import { CheckCircle, ArrowLeft, ChevronDown, ChevronRight } from "lucide-react"
 import { useNavigate } from "react-router-dom";
 import { useNpdItems } from "../hooks/useNpdItems";
 import { useAuth } from "../auth/AuthContext";
+import { PartyLabel } from "../components/PartyLabel";
 
 export function PendingTallyEntry() {
   const { user } = useAuth();
@@ -30,6 +31,7 @@ export function PendingTallyEntry() {
   const [materials] = useData<Material>("materials", []);
   const npdItems = useNpdItems();
   const [suppliers] = useData<Supplier>("suppliers", []);
+  const [companies] = useData<Company>("companies", []);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -143,8 +145,6 @@ export function PendingTallyEntry() {
       return sum + lineValue;
     }, 0);
 
-  const getSupplierName = (id: string) => suppliers.find(s => s.id === id)?.name || id;
-
   return (
     <div className="flex flex-col min-h-screen bg-slate-50 pb-20">
       <div className="p-4 bg-white border-b border-black flex justify-between items-center">
@@ -236,7 +236,7 @@ export function PendingTallyEntry() {
                           <td className="px-4 py-4 whitespace-nowrap">{m.transactionNo}</td>
                           <td className="px-4 py-4 whitespace-nowrap">{m.mrrType || "-"}</td>
                           <td className="px-4 py-4 whitespace-nowrap">{formatDate(m.date)}</td>
-                          <td className="px-4 py-4">{getSupplierName(m.supplierId)}</td>
+                          <td className="px-4 py-4"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                           <td className="px-4 py-4 whitespace-nowrap">{m.lines?.length || 0} Item(s)</td>
                           <td className="px-6 py-4 text-right font-mono font-bold whitespace-nowrap">{formatMoney(m.totalAmount)}</td>
                           <td className="px-6 py-4 text-right font-mono whitespace-nowrap">{formatMoney(getItemValue(m.lines))}</td>

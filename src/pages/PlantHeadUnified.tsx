@@ -10,6 +10,7 @@ import { cn } from "../lib/utils";
 import { CheckCircle, Truck, XCircle, ClipboardList, Package } from "lucide-react";
 import { useOrderItemCatalog } from "../hooks/useOrderItemCatalog";
 import { useNpdItems } from "../hooks/useNpdItems";
+import { PartyLabel } from "../components/PartyLabel";
 
 type Tab = "all" | "material-in" | "orders" | "consumption";
 
@@ -283,7 +284,7 @@ export function PlantHeadUnified() {
                             ) : null}
                             <div className="font-bold text-sm">{m.transactionNo}</div>
                         </div>
-                        <div className="text-sm font-bold">{suppliers.find(s => s.id === m.supplierId)?.name || m.supplierId}</div>
+                        <div className="text-sm font-bold"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></div>
                         <div className="text-xs text-slate-600">{m.lines.map((l) => `${materials.find(it => it.id === l.itemId)?.name || npdItems.find(it => it.id === l.itemId)?.name || "Unknown"} [${l.qty}]`).join(', ')}</div>
                         <div className="font-bold text-right text-lg">{m.totalAmount.toLocaleString()}</div>
                         <ApproveButton 
@@ -335,7 +336,7 @@ export function PlantHeadUnified() {
                       </td>
                     ) : null}
                     <td className="px-4 py-2 text-sm font-medium">{m.transactionNo}</td>
-                    <td className="px-4 py-2 text-sm">{suppliers.find(s => s.id === m.supplierId)?.name || m.supplierId}</td>
+                    <td className="px-4 py-2 text-sm"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                     <td className="px-4 py-2 text-sm">
                       <ul className="text-xs space-y-1">
                         {m.lines.map((l, i) => (

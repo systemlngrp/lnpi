@@ -31,6 +31,7 @@ import { DirectCreditNoteMaster } from "./pages/DirectCreditNoteMaster";
 import { PendingPHApproval } from "./pages/PendingPHApproval";
 import { PendingAccountsApproval } from "./pages/PendingAccountsApproval";
 import { PendingMDApproval } from "./pages/PendingMDApproval";
+import { PartyReferenceDiagnostics } from "./pages/PartyReferenceDiagnostics";
 import { MaterialIssueForm } from "./pages/MaterialIssueForm";
 import { MaterialReturnForm } from "./pages/MaterialReturnForm";
 import { MaterialIssueMaster } from "./pages/MaterialIssueMaster";
@@ -263,6 +264,7 @@ export default function App() {
           <Route path="material-receipt/pending-tally" element={<PendingTallyEntry />} />
           <Route path="material-receipt/pending-debit-note" element={<PendingDebitNote />} />
           <Route path="material-receipt/pending-credit-note" element={<PendingCreditNote />} />
+          <Route path="material-receipt/party-reference-diagnostics" element={<PartyReferenceDiagnostics />} />
           <Route path="material-receipt/direct-credit-note" element={<DirectCreditNoteForm />} />
           <Route path="material-receipt/direct-credit-note/pending" element={<DirectCreditNoteMaster pending />} />
           <Route path="material-receipt/direct-credit-note/master" element={<DirectCreditNoteMaster />} />

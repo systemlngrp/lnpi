@@ -23,7 +23,8 @@ import {
   Search,
   ChevronDown,
   ChevronRight,
-  Camera
+  Camera,
+  AlertTriangle
 } from "lucide-react";
 import { useData } from "../hooks/useData";
 import { useNpdItems } from "../hooks/useNpdItems";
@@ -71,6 +72,7 @@ export type NavItem = {
   href: string;
   icon: any;
   countKey?: string;
+  adminOnly?: boolean;
 };
 
 export type NavSubGroup = {
@@ -125,6 +127,7 @@ const materialReceiptItems: NavItem[] = [
   { name: "Pending MRR Tally Posting", href: "/material-receipt/pending-tally", icon: FileText, countKey: "/material-receipt/pending-tally" },
   { name: "Pending Debit Note Tally Posting", href: "/material-receipt/pending-debit-note", icon: FileText, countKey: "/material-receipt/pending-debit-note" },
   { name: "Pending Credit Note Tally Posting", href: "/material-receipt/pending-credit-note", icon: FileText, countKey: "/material-receipt/pending-credit-note" },
+  { name: "Party Reference Diagnostics", href: "/material-receipt/party-reference-diagnostics", icon: AlertTriangle, adminOnly: true },
   { name: "Direct Credit Note Form", href: "/material-receipt/direct-credit-note", icon: ClipboardList },
   { name: "Pending Direct Credit Notes", href: "/material-receipt/direct-credit-note/pending", icon: FileText, countKey: "/material-receipt/direct-credit-note/pending" },
   { name: "Direct Credit Note Master", href: "/material-receipt/direct-credit-note/master", icon: Database },
@@ -587,15 +590,15 @@ export function Sidebar({ isOpen, onClose, isCollapsed }: SidebarProps) {
     (entries: NavEntry[]): NavEntry[] =>
       entries.reduce<NavEntry[]>((visible, entry) => {
         if (isNavSubGroup(entry)) {
-          const visibleItems = entry.items.filter((item) => hasAccess(item.href));
+          const visibleItems = entry.items.filter((item) => (!item.adminOnly || user?.role === "Admin") && hasAccess(item.href));
           if (visibleItems.length > 0) visible.push({ ...entry, items: visibleItems });
           return visible;
         }
 
-        if (hasAccess(entry.href)) visible.push(entry);
+        if ((!entry.adminOnly || user?.role === "Admin") && hasAccess(entry.href)) visible.push(entry);
         return visible;
       }, []),
-    [hasAccess]
+    [hasAccess, user?.role]
   );
   const filteredNavigation = useMemo<NavGroup[]>(() => {
     const q = menuSearchTerm.trim().toLowerCase();

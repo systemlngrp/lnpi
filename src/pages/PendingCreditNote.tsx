@@ -6,6 +6,8 @@ import { TableControls } from "../components/TableControls";
 import { useData } from "../hooks/useData";
 import { formatDate } from "../lib/serial";
 import { Company, MaterialIn, Supplier } from "../types";
+import { getPartyDisplayName } from "../lib/partyResolver";
+import { PartyLabel } from "../components/PartyLabel";
 
 function getCreditNoteTaxableAmount(mrr: MaterialIn) {
   return (mrr.lines || []).reduce((sum, line) => {
@@ -28,16 +30,11 @@ export function PendingCreditNote() {
   const canPostCreditNote = currentUserEmail === "pankaj@bizskilledu.com";
   const columnCount = canPostCreditNote ? 6 : 5;
 
-  const getPartyName = (id: string) =>
-    suppliers.find((supplier) => supplier.id === id)?.name ||
-    companies.find((company) => company.id === id)?.name ||
-    id;
-
   const creditNoteList = useMemo(() => {
     return materialIn
       .filter((mrr) => mrr.mrrType === "Rejection In" && !mrr.creditTallyTimestamp)
       .filter((mrr) => {
-        const partyName = getPartyName(mrr.supplierId);
+        const partyName = getPartyDisplayName(mrr.supplierId, suppliers, companies);
         const searchStr = `${mrr.transactionNo} ${partyName} ${mrr.invoiceNo}`.toLowerCase();
         return searchStr.includes(searchTerm.toLowerCase());
       })
@@ -112,7 +109,7 @@ export function PendingCreditNote() {
                       <div className="font-bold">{mrr.transactionNo}</div>
                       <div className="text-[10px] text-slate-500">INV: {mrr.invoiceNo}</div>
                     </td>
-                    <td className="px-4 py-4">{getPartyName(mrr.supplierId)}</td>
+                    <td className="px-4 py-4"><PartyLabel id={mrr.supplierId} suppliers={suppliers} companies={companies} /></td>
                     <td className="px-4 py-4">{mrr.date ? formatDate(mrr.date) : "-"}</td>
                     <td className="px-4 py-4 text-right font-black text-indigo-700">
                       {getCreditNoteTaxableAmount(mrr).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}

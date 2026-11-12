@@ -9,6 +9,7 @@ import { cn } from "../lib/utils";
 import { CheckCircle, Edit2, X, Save } from "lucide-react";
 import { useNpdItems } from "../hooks/useNpdItems";
 import { applySupplyTypeTaxRates, normalizeMaterialInRecord, recalculateMaterialLine } from "../lib/materialInTaxes";
+import { PartyLabel } from "../components/PartyLabel";
 
 export function PendingAccountsApproval() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -174,11 +175,6 @@ export function PendingAccountsApproval() {
 
   const editFormIsInterState = (editForm ? getGstSupplyType(editForm.supplierId) : "INTRA_STATE") === "INTER_STATE";
 
-  const getSupplierName = (id: string) =>
-    suppliers.find((supplier) => supplier.id === id)?.name ||
-    companies.find((company) => company.id === id)?.name ||
-    id;
-
   return (
     <div className="space-y-6">
       <h2 className={cn("text-xl font-bold text-black border-b border-black pb-4 uppercase transition-opacity", (isBulkApproving || submittingId) && "opacity-50 pointer-events-none")}>Pending Accounts Approval</h2>
@@ -244,7 +240,7 @@ export function PendingAccountsApproval() {
                     </td>
                     <td className="px-6 py-4 text-sm font-medium text-black border border-black">{m.transactionNo}</td>
                     <td className="px-6 py-4 text-sm text-black border border-black whitespace-nowrap">{formatDate(m.date)}</td>
-                    <td className="px-6 py-4 text-sm text-black border border-black">{getSupplierName(m.supplierId)}</td>
+                    <td className="px-6 py-4 text-sm text-black border border-black"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                     <td className="px-6 py-4 text-sm text-black border border-black">
                       {isEditing && editForm ? (
                         <div className="space-y-2">

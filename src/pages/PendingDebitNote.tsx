@@ -1,16 +1,19 @@
 import { useMemo, useState } from "react";
 import { useData } from "../hooks/useData";
-import { MaterialIn, Supplier } from "../types";
+import { Company, MaterialIn, Supplier } from "../types";
 import { formatDate } from "../lib/serial";
 import { TableControls } from "../components/TableControls";
 import { CheckCircle } from "lucide-react";
 import { Spinner } from "../components/Spinner";
 import { useAuth } from "../auth/AuthContext";
+import { getPartyDisplayName } from "../lib/partyResolver";
+import { PartyLabel } from "../components/PartyLabel";
 
 export function PendingDebitNote() {
   const { user } = useAuth();
   const [materialIn, setMaterialIn, isLoading] = useData<MaterialIn>("material-in", []);
   const [suppliers] = useData<Supplier>("suppliers", []);
+  const [companies] = useData<Company>("companies", []);
   
   const [searchTerm, setSearchTerm] = useState("");
   const [processingId, setProcessingId] = useState<string | null>(null);
@@ -22,12 +25,12 @@ export function PendingDebitNote() {
     return materialIn
       .filter(m => m.debitNote && !m.debitTallySync)
       .filter(m => {
-        const supplierName = suppliers.find(s => s.id === m.supplierId)?.name || "";
+        const supplierName = getPartyDisplayName(m.supplierId, suppliers, companies);
         const searchStr = `${m.transactionNo} ${m.debitNote} ${supplierName} ${m.invoiceNo}`.toLowerCase();
         return searchStr.includes(searchTerm.toLowerCase());
       })
       .sort((a, b) => new Date(b.updateTimestamp || b.timestamp).getTime() - new Date(a.updateTimestamp || a.timestamp).getTime());
-  }, [materialIn, searchTerm, suppliers]);
+  }, [companies, materialIn, searchTerm, suppliers]);
 
   const handleMarkPosted = async (mrrId: string) => {
     if (!confirm("Are you sure you want to mark this Debit Note as Posted/Cleared?")) return;
@@ -48,8 +51,6 @@ export function PendingDebitNote() {
       setProcessingId(null);
     }
   };
-
-  const getSupplierName = (id: string) => suppliers.find(s => s.id === id)?.name || id;
 
   return (
     <div className="space-y-6">
@@ -92,7 +93,7 @@ export function PendingDebitNote() {
                       <div className="font-bold">{m.transactionNo}</div>
                       <div className="text-[10px] text-slate-500">INV: {m.invoiceNo}</div>
                     </td>
-                    <td className="px-4 py-4">{getSupplierName(m.supplierId)}</td>
+                    <td className="px-4 py-4"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                     <td className="px-4 py-4">{m.debitNoteDate ? formatDate(m.debitNoteDate) : "-"}</td>
                     <td className="px-4 py-4 text-right font-black text-indigo-700">{Number(m.debitNoteAmount || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td className="px-4 py-4">{m.debitRemarkTally || "-"}</td>

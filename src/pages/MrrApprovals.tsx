@@ -9,6 +9,8 @@ import { useNpdItems } from "../hooks/useNpdItems";
 import { downloadMaterialInPdf } from "../lib/materialInPdf";
 import { downloadMrrReelLabelsPdf } from "../lib/mrrReelLabelsPdf";
 import { useNavigate } from "react-router-dom";
+import { PartyLabel } from "../components/PartyLabel";
+import { getPartyDisplayName } from "../lib/partyResolver";
 
 type Stage = "All MRR" | "Pending PH" | "Pending Accounts" | "Pending MD";
 type SortField = "timestamp" | "gateEntryNo" | "transactionNo";
@@ -58,14 +60,6 @@ export function MrrApprovals() {
       <ArrowDown size={12} className="opacity-40" />
     );
 
-  const getSupplierName = (id: string) => {
-    const supplier = suppliers.find(s => s.id === id);
-    if (supplier) return supplier.name;
-    const company = companies.find(c => c.id === id);
-    if (company) return company.name;
-    return id;
-  };
-
   const stages: { label: string; value: Stage }[] = [
     { label: "All MRR", value: "All MRR" },
     { label: "Plant Head", value: "Pending PH" },
@@ -89,7 +83,7 @@ export function MrrApprovals() {
     return materialIn
       .filter(m => activeStage === "All MRR" ? approvalStatuses.includes(m.status as Stage) : m.status === activeStage)
       .filter(m => {
-        const supplierName = getSupplierName(m.supplierId);
+        const supplierName = getPartyDisplayName(m.supplierId, suppliers, companies);
         const searchStr = `${m.transactionNo} ${m.gateEntryNo || ""} ${supplierName} ${m.invoiceNo} ${m.mrrType || ""}`.toLowerCase();
         return searchStr.includes(searchTerm.toLowerCase());
       })
@@ -423,7 +417,7 @@ export function MrrApprovals() {
                           </td>
                           <td className="px-4 py-4">{m.gateEntryNo || "-"}</td>
                           <td className="px-4 py-4">{m.transactionNo}</td>
-                          <td className="px-4 py-4 w-[170px] max-w-[170px] whitespace-normal break-words leading-snug">{getSupplierName(m.supplierId)}</td>
+                          <td className="px-4 py-4 w-[170px] max-w-[170px] whitespace-normal break-words leading-snug"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                           <td className="px-4 py-4 whitespace-nowrap font-bold">{m.status || "-"}</td>
                           <td className="px-4 py-4 whitespace-nowrap font-bold">{m.mrrType || "-"}</td>
                           <td className="px-4 py-4 whitespace-nowrap font-bold">{linesToDisplay.length} {linesToDisplay.length === 1 ? "item" : "items"}</td>

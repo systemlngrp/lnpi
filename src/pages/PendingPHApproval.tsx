@@ -1,5 +1,5 @@
 import { useData } from "../hooks/useData";
-import { Material, MaterialIn, Item, Supplier } from "../types";
+import { Company, Material, MaterialIn, Item, Supplier } from "../types";
 import { useState, useEffect } from "react";
 import { Spinner } from "../components/Spinner";
 
@@ -8,6 +8,7 @@ import { formatDate } from "../lib/serial";
 import { cn } from "../lib/utils";
 import { CheckCircle } from "lucide-react";
 import { useNpdItems } from "../hooks/useNpdItems";
+import { PartyLabel } from "../components/PartyLabel";
 
 export function PendingPHApproval() {
   const [searchTerm, setSearchTerm] = useState('');
@@ -26,6 +27,7 @@ export function PendingPHApproval() {
   const [materials] = useData<Material>("materials", []);
   const npdItems = useNpdItems();
   const [suppliers] = useData<Supplier>("suppliers", []);
+  const [companies] = useData<Company>("companies", []);
 
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -116,8 +118,6 @@ export function PendingPHApproval() {
     );
   };
 
-  const getSupplierName = (id: string) => suppliers.find(s => s.id === id)?.name || id;
-
   return (
     <div className="space-y-6">
       <div className={cn("flex justify-between items-center border-b border-black pb-4 transition-opacity", (isBulkApproving || submittingId) && "opacity-50 pointer-events-none")}>
@@ -171,7 +171,7 @@ export function PendingPHApproval() {
                   </div>
                   <div>
                     <div className="text-xs font-black text-slate-500 uppercase">Supplier</div>
-                    <div className="text-sm font-bold">{getSupplierName(m.supplierId)}</div>
+                    <div className="text-sm font-bold"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></div>
                   </div>
                   <div>
                     <div className="text-xs font-black text-slate-500 uppercase">Items</div>
@@ -248,7 +248,7 @@ export function PendingPHApproval() {
                   </td>
                   <td className="px-6 py-4 text-sm font-medium text-black border border-black">{m.transactionNo}</td>
                   <td className="px-6 py-4 text-sm text-black border border-black whitespace-nowrap">{formatDate(m.date)}</td>
-                  <td className="px-6 py-4 text-sm text-black border border-black">{getSupplierName(m.supplierId)}</td>
+                  <td className="px-6 py-4 text-sm text-black border border-black"><PartyLabel id={m.supplierId} suppliers={suppliers} companies={companies} /></td>
                   <td className="px-6 py-4 text-sm text-black border border-black">
                     {getLineItemsElement(m.lines)}
                   </td>

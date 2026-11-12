@@ -5,6 +5,8 @@ import { Company, GateEntry, GateEntryPhoto, Supplier } from "../types";
 import { useNavigate } from "react-router-dom";
 import { canCreateMrrForGateEntry, hasGateEntryMrr } from "../lib/gateEntryState";
 import { useAuth } from "../auth/AuthContext";
+import { getPartyDisplayName } from "../lib/partyResolver";
+import { PartyLabel } from "../components/PartyLabel";
 
 export function PendingMrr() {
   const navigate = useNavigate();
@@ -22,9 +24,7 @@ export function PendingMrr() {
       [...gateEntries]
         .filter((entry) => canCreateMrrForGateEntry(entry))
         .filter((entry) => {
-          const s = suppliers.find((supplier) => supplier.id === entry.supplierId);
-          const c = companies.find((company) => company.id === entry.supplierId);
-          const supplierName = s ? s.name : (c ? c.name : "");
+          const supplierName = getPartyDisplayName(entry.supplierId, suppliers, companies);
           const haystack = [entry.gateEntryNo, supplierName, entry.invoiceNo, entry.truckNo]
             .filter(Boolean)
             .join(" ")
@@ -44,13 +44,6 @@ export function PendingMrr() {
     ? gateEntryPhotos.filter((photo) => photo.gateEntryId === selectedEntry.id).sort((a, b) => a.slotNo - b.slotNo)
     : [];
 
-  const getSupplierName = (supplierId: string) => {
-    const s = suppliers.find((supplier) => supplier.id === supplierId);
-    if (s) return s.name;
-    const c = companies.find((company) => company.id === supplierId);
-    if (c) return c.name;
-    return "";
-  };
   const getPhotoCount = (gateEntryId: string) => gateEntryPhotos.filter((photo) => photo.gateEntryId === gateEntryId).length;
 
   const handleCancel = async (entry: GateEntry) => {
@@ -139,7 +132,7 @@ export function PendingMrr() {
                 <tr key={entry.id} className="hover:bg-slate-50">
                   <td className="border border-black px-4 py-3 text-sm font-semibold text-black">{entry.gateEntryNo || "Syncing..."}</td>
                   <td className="border border-black px-4 py-3 text-sm text-black">{entry.date}</td>
-                  <td className="border border-black px-4 py-3 text-sm text-black">{getSupplierName(entry.supplierId)}</td>
+                  <td className="border border-black px-4 py-3 text-sm text-black"><PartyLabel id={entry.supplierId} suppliers={suppliers} companies={companies} /></td>
                   <td className="border border-black px-4 py-3 text-sm text-black">{entry.invoiceNo}</td>
                   <td className="border border-black px-4 py-3 text-sm text-black">{Number(entry.invoiceValue || 0).toFixed(2)}</td>
                   <td className="border border-black px-4 py-3 text-sm text-black">{entry.truckNo}</td>
@@ -184,7 +177,7 @@ export function PendingMrr() {
               <div>
                 <h3 className="text-2xl font-black text-blue-700">{selectedEntry.gateEntryNo || "Gate Entry"}</h3>
                 <p className="mt-1 text-sm text-slate-500">
-                  {getSupplierName(selectedEntry.supplierId)} | Invoice {selectedEntry.invoiceNo} | Truck {selectedEntry.truckNo}
+                  <PartyLabel id={selectedEntry.supplierId} suppliers={suppliers} companies={companies} /> | Invoice {selectedEntry.invoiceNo} | Truck {selectedEntry.truckNo}
                 </p>
               </div>
               <button
@@ -198,7 +191,7 @@ export function PendingMrr() {
 
             <div className="grid gap-4 md:grid-cols-4">
               <InfoCard label="Date" value={selectedEntry.date} />
-              <InfoCard label="Supplier" value={getSupplierName(selectedEntry.supplierId)} />
+              <InfoCard label="Supplier" value={getPartyDisplayName(selectedEntry.supplierId, suppliers, companies)} />
               <InfoCard label="Invoice No" value={selectedEntry.invoiceNo} />
               <InfoCard label="Invoice Value" value={Number(selectedEntry.invoiceValue || 0).toFixed(2)} />
               <InfoCard label="Truck No" value={selectedEntry.truckNo} />
