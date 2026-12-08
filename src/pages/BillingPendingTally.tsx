@@ -40,7 +40,7 @@ export function BillingPendingTally() {
   const [invoices, setInvoices, isLoading] = useData<Invoice>("invoices", []);
   const [lineItems] = useData<InvoiceLineItem>("invoice_line_items", []);
   const [companies] = useData<Company>("companies", []);
-  const { findItem, resolveOrderItem } = useOrderItemCatalog();
+  const { findItem, findItemAcrossSources, resolveOrderItem } = useOrderItemCatalog();
   const [slips] = useData<LoadingSlip>("loading_slips", []);
   const [dispatchPlans] = useData<DispatchPlan>("dispatch_plans", []);
   const [orders] = useData<Order>("orders", []);
@@ -131,7 +131,8 @@ export function BillingPendingTally() {
         const details = invLines.length > 0
           ? invLines.map((li) => {
               const itemSource = normalizeOrderItemSource(li.itemSource);
-              const item = findItem(itemSource, li.itemId);
+              // Fall back to other item masters when the saved source doesn't match (e.g. FG line whose item lives in materials).
+              const item = findItem(itemSource, li.itemId) || findItemAcrossSources(li.itemId || (li as any).npdId, itemSource);
               return {
                 ...li,
                 itemName: item?.name || "Unknown",
@@ -275,8 +276,8 @@ export function BillingPendingTally() {
                     <td className="px-4 py-4 text-right font-black text-indigo-700">
                       {formatInr.format(inv.grandTotal)}
                     </td>
-                    <td className="px-4 py-4 text-xs text-slate-700 max-w-[260px]">
-                      <div className="truncate" title={inv.tallySyncRemark || ""}>
+                    <td className="px-4 py-4 text-xs text-slate-700 min-w-[260px] max-w-[420px] align-top">
+                      <div className="whitespace-pre-wrap break-words" title={inv.tallySyncRemark || ""}>
                         {inv.tallySyncRemark || "-"}
                       </div>
                     </td>
