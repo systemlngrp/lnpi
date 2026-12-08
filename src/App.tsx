@@ -257,6 +257,7 @@ export default function App() {
 
           {/* Material Receipt */}
           <Route path="material-receipt/pending-mrr" element={<PendingMrr />} />
+          <Route path="material-receipt/direct-service" element={<MaterialInForm key="direct-service" />} />
           <Route path="material-receipt/approvals" element={<MrrApprovals />} />
           <Route path="material-receipt/pending-ph-approval" element={<PendingPHApproval />} />
           <Route path="material-receipt/pending-accounts-approval" element={<PendingAccountsApproval />} />

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, CheckCircle, FileText, Plus, Trash2, Upload, Download, Wand2, X } from "lucide-react";
 import { useData } from "../hooks/useData";
 import {
@@ -153,6 +153,7 @@ function roundCurrencyValue(value: number) {
 export function MaterialInForm() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
 
   const [materialIn, setMaterialIn] = useData<MaterialIn>("material-in", []);
   const [packingSlips, setPackingSlips] = useData<MaterialInPackingSlip>("material-in-packing-slips", []);
@@ -214,7 +215,8 @@ export function MaterialInForm() {
 
   const gateEntryId = searchParams.get("gateEntryId") || "";
   const editId = searchParams.get("edit") || "";
-  const isDirectServiceEntry = searchParams.get("mode") === "direct-service" && !editId;
+  const isDirectServiceEntry =
+    (searchParams.get("mode") === "direct-service" || location.pathname === "/material-receipt/direct-service") && !editId;
   const linkedGateEntry = useMemo(
     () => gateEntries.find((entry) => entry.id === gateEntryId),
     [gateEntries, gateEntryId]
