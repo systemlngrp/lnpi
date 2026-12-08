@@ -55,12 +55,15 @@ export function ItemwiseLeastCost() {
       
       if (!erp || isNaN(gsm) || gsm <= 0) return;
 
-      const item = npdItems.find(i => i.id === prod.itemId);
+      const item = npdItems.find((candidate) =>
+        candidate.id === prod.itemId ||
+        String(candidate.erp ?? "").trim() === erp
+      );
       const itemName = item?.name || String(prod.itemId || "Unknown Item");
 
       if (!erpMap.has(erp) || gsm < erpMap.get(erp)!.gsm) {
         erpMap.set(erp, {
-          itemId: String(prod.itemId || item?.id || ""),
+          itemId: String(item?.id || prod.itemId || ""),
           date: prod.date,
           jobCardNo: String(prod.transactionNo || ""),
           itemName,
@@ -123,7 +126,10 @@ export function ItemwiseLeastCost() {
       return;
     }
 
-    const item = npdItems.find((candidate) => candidate.id === row.itemId);
+    const item = npdItems.find((candidate) =>
+      candidate.id === row.itemId ||
+      String(candidate.erp ?? "").trim() === row.erp
+    );
     if (!item) {
       alert("Item master record was not found.");
       return;
