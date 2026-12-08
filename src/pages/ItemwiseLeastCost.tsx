@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import { useData } from "../hooks/useData";
-import { useNpdItems } from "../hooks/useNpdItems";
 import { Production, Item } from "../types";
 import { Spinner } from "../components/Spinner";
 import { Search } from "lucide-react";
@@ -11,6 +10,7 @@ import { DataSummaryTiles } from "../components/DataSummaryTiles";
 import { useClientPagination } from "../hooks/useClientPagination";
 
 interface LeastCostRecord {
+  itemId: string;
   date: string;
   jobCardNo: string;
   itemName: string;
@@ -28,18 +28,20 @@ interface LeastCostRecord {
   f2: number;
   l3: number;
   gsm: number;
+  gsmLeastCost: number;
   sheetWeight: number;
 }
 
 export function ItemwiseLeastCost() {
   const [productions, , prodsLoading] = useData<Production>("productions", []);
-  const npdItems = useNpdItems();
-  const itemsLoading = false;
+  const [npdItems, , npdLoading, npdActions] = useData<Item>("npd", []);
   const [searchTerm, setSearchTerm] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [itemFilter, setItemFilter] = useState("");
+  const [editingItem, setEditingItem] = useState<{ itemId: string; value: string } | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
-  const isLoading = prodsLoading || itemsLoading;
+  const isLoading = prodsLoading || npdLoading;
 
   const leastCostData = useMemo(() => {
     const erpMap = new Map<string, LeastCostRecord>();
@@ -58,6 +60,7 @@ export function ItemwiseLeastCost() {
 
       if (!erpMap.has(erp) || gsm < erpMap.get(erp)!.gsm) {
         erpMap.set(erp, {
+          itemId: String(prod.itemId || item?.id || ""),
           date: prod.date,
           jobCardNo: String(prod.transactionNo || ""),
           itemName,
@@ -75,6 +78,7 @@ export function ItemwiseLeastCost() {
           f2: Number(prod.f2 || 0),
           l3: Number(prod.l3 || 0),
           gsm,
+          gsmLeastCost: Number(item?.gsmLeastCost || 0),
           sheetWeight: Number(prod.sheetWeight || 0)
         });
       }
@@ -85,6 +89,15 @@ export function ItemwiseLeastCost() {
   const filteredData = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
     return leastCostData.filter((row) => {
+      if (companyFilter && row.company !== companyFilter) return false;
+      if (itemFilter) {
+        const separatorIndex = itemFilter.lastIndexOf("::");
+        if (separatorIndex >= 0) {
+          const itemName = itemFilter.slice(0, separatorIndex);
+          const erp = itemFilter.slice(separatorIndex + 2);
+          if (row.itemName !== itemName || row.erp !== erp) return false;
+        }
+      }
       if (!needle) return true;
       return row.erp.toLowerCase().includes(needle) || row.itemName.toLowerCase().includes(needle) || row.company.toLowerCase().includes(needle);
     });
@@ -101,6 +114,36 @@ export function ItemwiseLeastCost() {
     totalItems,
     paginatedItems: paginatedData,
   } = useClientPagination(filteredData, 25);
+
+  const saveLeastCost = async (row: LeastCostRecord) => {
+    if (!editingItem || editingItem.itemId !== row.itemId) return;
+    const value = Number(editingItem.value);
+    if (!Number.isFinite(value) || value <= 0) {
+      alert("Enter a valid GSM Least Cost greater than 0.");
+      return;
+    }
+
+    const item = npdItems.find((candidate) => candidate.id === row.itemId);
+    if (!item) {
+      alert("Item master record was not found.");
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      await npdActions.saveItem({
+        ...item,
+        gsmLeastCost: value,
+        updatedBy: "System User",
+        updateTimestamp: new Date().toISOString(),
+      });
+      setEditingItem(null);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "Failed to update GSM Least Cost.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -162,13 +205,15 @@ export function ItemwiseLeastCost() {
                 <th className="px-3 py-3 text-right text-[10px] font-black text-black uppercase tracking-wider border-b border-black">F2</th>
                 <th className="px-3 py-3 text-right text-[10px] font-black text-black uppercase tracking-wider border-b border-black">L3</th>
                 <th className="px-3 py-3 text-right text-[10px] font-black text-black uppercase tracking-wider border-b border-black">GSM</th>
+                <th className="px-3 py-3 text-right text-[10px] font-black text-emerald-700 uppercase tracking-wider border-b border-black">GSM Least Cost</th>
                 <th className="px-3 py-3 text-right text-[10px] font-black text-black uppercase tracking-wider border-b border-black">Sheet Wt</th>
+                <th className="px-3 py-3 text-center text-[10px] font-black text-black uppercase tracking-wider border-b border-black">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-black bg-white">
               {filteredData.length === 0 ? (
                 <tr>
-                  <td colSpan={19} className="px-6 py-12 text-center text-slate-500 font-bold italic uppercase tracking-widest bg-slate-50/50">
+                  <td colSpan={21} className="px-6 py-12 text-center text-slate-500 font-bold italic uppercase tracking-widest bg-slate-50/50">
                     No data found matching your criteria
                   </td>
                 </tr>
@@ -193,7 +238,52 @@ export function ItemwiseLeastCost() {
                     <td className="px-3 py-2 text-right text-slate-500">{row.f2}</td>
                     <td className="px-3 py-2 text-right text-slate-500">{row.l3}</td>
                     <td className="px-3 py-2 text-right font-black text-emerald-700">{row.gsm}</td>
+                    <td className="px-3 py-2 text-right font-black text-emerald-700">
+                      {editingItem?.itemId === row.itemId ? (
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="0.01"
+                          value={editingItem.value}
+                          onChange={(event) => setEditingItem({ itemId: row.itemId, value: event.target.value })}
+                          className="w-20 rounded border-2 border-emerald-600 px-2 py-1 text-right text-black"
+                          autoFocus
+                        />
+                      ) : (
+                        row.gsmLeastCost || "-"
+                      )}
+                    </td>
                     <td className="px-3 py-2 text-right text-black font-medium">{row.sheetWeight}</td>
+                    <td className="px-3 py-2 text-center">
+                      {editingItem?.itemId === row.itemId ? (
+                        <div className="flex justify-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => void saveLeastCost(row)}
+                            className="rounded bg-emerald-700 px-2 py-1 text-[10px] font-bold text-white disabled:opacity-50"
+                          >
+                            {isSaving ? "Saving" : "Save"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isSaving}
+                            onClick={() => setEditingItem(null)}
+                            className="rounded border border-black px-2 py-1 text-[10px] font-bold text-black"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setEditingItem({ itemId: row.itemId, value: row.gsmLeastCost ? String(row.gsmLeastCost) : "" })}
+                          className="rounded border-2 border-emerald-700 px-2 py-1 text-[10px] font-bold text-emerald-700 hover:bg-emerald-50"
+                        >
+                          Update
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -201,7 +291,7 @@ export function ItemwiseLeastCost() {
             {filteredData.length > 0 && (
                 <tfoot className="bg-slate-100 border-t border-black divide-y divide-black">
                     <tr>
-                        <td colSpan={19} className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase">
+                        <td colSpan={21} className="px-3 py-2 text-[10px] font-bold text-slate-500 uppercase">
                             Total Unique ERPs: {filteredData.length}
                         </td>
                     </tr>
