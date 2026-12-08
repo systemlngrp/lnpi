@@ -13,6 +13,7 @@ import { getProductionDisplayStatus } from "../lib/productionStageFilters";
 import { cn } from "../lib/utils";
 import { useClientPagination } from "../hooks/useClientPagination";
 import { useOrderItemCatalog } from "../hooks/useOrderItemCatalog";
+import { buildErpLeastGsmMap } from "../lib/leastGsm";
 import { getProductionEffectiveType, getRequiredMachinesForProduction } from "../lib/productionType";
 import { buildJobClosureStatusMap, formatJobCloseBlockedMessage } from "../lib/jobClosureValidation";
 import { getProductionMatchingFields, hasProductionMatchingFieldChanges } from "../lib/productionMatching";
@@ -56,7 +57,7 @@ export function ProductionMaster() {
   const [packingSlips] = useData<MaterialInPackingSlip>("material-in-packing-slips", []);
   const [issueReelLines] = useData<MaterialIssueReelLine>("material-issue-reel-lines", []);
   const [returnReelLines] = useData<MaterialReturnReelLine>("material-return-reel-lines", []);
-  const { findItemAcrossSources, resolveOrderItem, phpItems, plateItems } = useOrderItemCatalog();
+  const { findItemAcrossSources, resolveOrderItem, phpItems, plateItems, erpGsmLeastCostMap } = useOrderItemCatalog();
   
   const [searchTerm, setSearchTerm] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
@@ -211,22 +212,10 @@ export function ProductionMaster() {
       resolveProductionItem,
     });
   }, [productions, processing, mandatoryMachinesByType, machines, findItemAcrossSources]);
-  const erpLeastGsmMap = useMemo(() => {
-    const map = new Map<string, number>();
-    productions.forEach(p => {
-      // Skip canceled jobs for least cost calculation
-      if (p.status === "Cancelled" || p.cancelTimestamp) return;
-      
-      const erp = String(p.erpCode || "").trim();
-      const gsm = Number(p.gsm || 0);
-      if (erp && gsm > 0) {
-        if (!map.has(erp) || gsm < map.get(erp)!) {
-          map.set(erp, gsm);
-        }
-      }
-    });
-    return map;
-  }, [productions]);
+  const erpLeastGsmMap = useMemo(
+    () => buildErpLeastGsmMap(productions, erpGsmLeastCostMap),
+    [productions, erpGsmLeastCostMap]
+  );
 
   const loadedQtyByProductionId = useMemo(() => {
     const map = new Map<string, number>();

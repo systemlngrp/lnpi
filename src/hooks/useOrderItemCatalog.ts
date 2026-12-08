@@ -66,6 +66,17 @@ export function useOrderItemCatalog() {
     return map;
   }, [itemsBySource]);
 
+  // ERP code -> GSM Least Cost set in the FG item master (only values > 0).
+  const erpGsmLeastCostMap = useMemo(() => {
+    const map = new Map<string, number>();
+    fgRows.forEach((row) => {
+      const erp = String(row?.erp ?? row?.erpCode ?? "").trim();
+      const value = Number(row?.gsmLeastCost || 0);
+      if (erp && Number.isFinite(value) && value > 0 && !map.has(erp)) map.set(erp, value);
+    });
+    return map;
+  }, [fgRows]);
+
   const findItem = (source: OrderItemSource | undefined, itemId: string | undefined) => {
     const normalizedSource = normalizeOrderItemSource(source);
     const normalizedItemId = String(itemId || "").trim();
@@ -132,6 +143,7 @@ export function useOrderItemCatalog() {
     ),
     itemsBySource,
     itemMap,
+    erpGsmLeastCostMap,
     findItem,
     findItemAcrossSources,
     resolveOrderItem,

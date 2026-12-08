@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useData } from "../hooks/useData";
 import { useNpdItems } from "../hooks/useNpdItems";
 import { useOrderItemCatalog } from "../hooks/useOrderItemCatalog";
+import { buildErpLeastGsmMap } from "../lib/leastGsm";
 import type {
   Company,
   Consumption,
@@ -170,7 +171,7 @@ export function OperationDashboard() {
   const [phpJobMaster] = useData<Production>("php_job_master", []);
   const [plateJobMaster] = useData<Production>("plate_job_master", []);
   const npdItems = useNpdItems();
-  const { resolveOrderItem, findItem, findItemAcrossSources, itemsBySource } = useOrderItemCatalog();
+  const { resolveOrderItem, findItem, findItemAcrossSources, itemsBySource, erpGsmLeastCostMap } = useOrderItemCatalog();
   const [materials] = useData<Material>("materials", []);
   const [materialIn] = useData<MaterialIn>("material-in", []);
   const [packingSlips] = useData<MaterialInPackingSlip>("material-in-packing-slips", []);
@@ -271,18 +272,10 @@ export function OperationDashboard() {
     return map;
   }, [loadingSlips]);
 
-  const erpLeastGsmMap = useMemo(() => {
-    const map = new Map<string, number>();
-    productions.forEach((p) => {
-      if (p.status === "Cancelled" || p.cancelTimestamp) return;
-      const erp = String(p.erpCode || "").trim();
-      const gsm = Number(p.gsm || 0);
-      if (erp && gsm > 0) {
-        if (!map.has(erp) || gsm < map.get(erp)!) map.set(erp, gsm);
-      }
-    });
-    return map;
-  }, [productions]);
+  const erpLeastGsmMap = useMemo(
+    () => buildErpLeastGsmMap(productions, erpGsmLeastCostMap),
+    [productions, erpGsmLeastCostMap]
+  );
 
   const filteredMaterialIssues = useMemo(
     () => (safeRange ? materialIssues.filter((entry) => isDateWithinRange(entry.date, safeRange)) : materialIssues),

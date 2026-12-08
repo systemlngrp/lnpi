@@ -22,6 +22,7 @@ import { CircleHelp } from "lucide-react";
 import { parseProductionFormVisibleColumns } from "../lib/productionFormColumns";
 import { fetchNpdItems } from "../lib/npdItems";
 import { useOrderItemCatalog } from "../hooks/useOrderItemCatalog";
+import { buildErpLeastGsmMap } from "../lib/leastGsm";
 import { getProductionMatchingFields } from "../lib/productionMatching";
 import { buildScheduleConsumptionByScheduleId } from "../lib/productionScheduleQty";
 import { findRealizationTargetForDate, parseRealizationTargets } from "../lib/realizationTargets";
@@ -224,7 +225,7 @@ export function ProductionForm() {
   const [sampleRequests, setSampleRequests] = useData<SampleRequest>("sample_requests", []);
   const [settings] = useData<Setting>("settings", []);
   const [npdItems, setNpdItems] = useState<Item[]>([]);
-  const { resolveOrderItem } = useOrderItemCatalog();
+  const { resolveOrderItem, erpGsmLeastCostMap } = useOrderItemCatalog();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const urlScheduleId = searchParams.get("scheduleId") || searchParams.get("scheduledId") || "";
@@ -263,21 +264,10 @@ export function ProductionForm() {
     [consumptionByScheduleId, schedules]
   );
 
-  const erpLeastGsmMap = useMemo(() => {
-    const map = new Map<string, number>();
-    productions.forEach((production) => {
-      if ((production.itemSource || "FG") !== "FG" || production.status === "Cancelled" || production.cancelTimestamp) return;
-
-      const erp = String(production.erpCode || "").trim();
-      const gsm = Number(production.gsm || 0);
-      if (erp && gsm > 0) {
-        if (!map.has(erp) || gsm < map.get(erp)!) {
-          map.set(erp, gsm);
-        }
-      }
-    });
-    return map;
-  }, [productions]);
+  const erpLeastGsmMap = useMemo(
+    () => buildErpLeastGsmMap(productions, erpGsmLeastCostMap, (production) => (production.itemSource || "FG") === "FG"),
+    [productions, erpGsmLeastCostMap]
+  );
 
   const erpLowestGsmProductionMap = useMemo(() => {
     const map = new Map<string, Production>();
@@ -1139,7 +1129,7 @@ export function ProductionForm() {
               {showField("Prod (Meter)") ? <FormInput label="Prod (Meter)" value={formData.productionInMeter} readOnly helpText="Formula: ((Cutting Trim x Quantity) / 1000) / UPS." /> : null}
               {showField("Planned Prod (Mtr)") ? <FormInput label="Planned Prod (Mtr)" value={formData.plannedProductionInMeter} readOnly type="number" helpText="Formula: ((Cutting Trim x Plan Qty) / 1000) / UPS. If Cutting Trim or Plan Qty is blank, this stays blank." /> : null}
 
-              {showField("Least GSM") ? <FormInput label="Least GSM" value={formData.leastGsm} readOnly type="number" step="0.00001" helpText="Read-only least GSM reference from production history for the current ERP code." /> : null}
+              {showField("Least GSM") ? <FormInput label="Least GSM" value={formData.leastGsm} readOnly type="number" step="0.00001" helpText="Read-only. GSM Least Cost from Item Master for the current ERP code; if not set, the lowest GSM from production history." /> : null}
               {showField("Flute Batches") ? <FormInput label="Flute Batches" value={formData.fluteBatches} readOnly helpText="Derived from Flute using this mapping: A=1, B=2, B+C=3, C=4, E=5. Any other value stays blank." /> : null}
             </div>
           </div>

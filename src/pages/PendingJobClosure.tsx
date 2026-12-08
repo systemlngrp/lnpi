@@ -14,6 +14,7 @@ import { normalizeMachineName } from "../lib/productionMachineNames";
 import { getProductionDisplayStatus } from "../lib/productionStageFilters";
 import { useClientPagination } from "../hooks/useClientPagination";
 import { useOrderItemCatalog } from "../hooks/useOrderItemCatalog";
+import { buildErpLeastGsmMap } from "../lib/leastGsm";
 import { getProductionEffectiveType, getRequiredMachinesForProduction } from "../lib/productionType";
 import { buildJobClosureStatusMap, formatJobCloseBlockedMessage } from "../lib/jobClosureValidation";
 
@@ -29,7 +30,7 @@ export function PendingJobClosure() {
   const [loadingSlips] = useData<LoadingSlip>("loading_slips", []);
   const [materialIssues] = useData<MaterialIssue>("material-issues", []);
   const [machines] = useData<Machine>("machines", []);
-  const { findItemAcrossSources } = useOrderItemCatalog();
+  const { findItemAcrossSources, erpGsmLeastCostMap } = useOrderItemCatalog();
   
   const [searchTerm, setSearchTerm] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
@@ -173,21 +174,10 @@ export function PendingJobClosure() {
       resolveProductionItem,
     });
   }, [productions, processing, mandatoryMachinesByType, machines, findItemAcrossSources]);
-  const erpLeastGsmMap = useMemo(() => {
-    const map = new Map<string, number>();
-    productions.forEach(p => {
-      if (p.status === "Cancelled" || p.cancelTimestamp) return;
-      
-      const erp = String(p.erpCode || "").trim();
-      const gsm = Number(p.gsm || 0);
-      if (erp && gsm > 0) {
-        if (!map.has(erp) || gsm < map.get(erp)!) {
-          map.set(erp, gsm);
-        }
-      }
-    });
-    return map;
-  }, [productions]);
+  const erpLeastGsmMap = useMemo(
+    () => buildErpLeastGsmMap(productions, erpGsmLeastCostMap),
+    [productions, erpGsmLeastCostMap]
+  );
 
   const loadedQtyByProductionId = useMemo(() => {
     const map = new Map<string, number>();
