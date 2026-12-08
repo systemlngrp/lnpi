@@ -6869,7 +6869,11 @@ const createHandlers = (tableName: string) => {
           assignIfPresent("name", userRecord.name);
           assignIfPresent("mobile", userRecord.mobile);
           assignIfPresent("email", userRecord.email);
-          assignIfPresent("password", userRecord.password);
+          // Only write the password when a new one was entered. The users list sent to the
+          // browser never includes passwords, so a blank value here means "keep existing".
+          if (userRecord.password && String(userRecord.password).trim()) {
+            assignIfPresent("password", userRecord.password);
+          }
           assignIfPresent("designation", userRecord.designation);
           assignIfPresent("role", userRecord.role);
           assignIfPresent("status", userRecord.status);
