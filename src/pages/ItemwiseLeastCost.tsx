@@ -34,7 +34,13 @@ interface LeastCostRecord {
 
 export function ItemwiseLeastCost() {
   const [productions, , prodsLoading] = useData<Production>("productions", []);
-  const [npdItems, , npdLoading, npdActions] = useData<Item>("npd", []);
+  // Include removed (sync-removed) NPD items too: old job cards still reference them.
+  const [npdItems, , npdLoading, npdActions] = useData<Item>("npd", [], {
+    cacheToLocalStorage: false,
+    endpointOverride: "/api/npd?page=1&pageSize=10000&status=all",
+    storageKey: "npd_least_cost",
+    syncEventKey: "sync-data-npd",
+  });
   const [searchTerm, setSearchTerm] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
   const [itemFilter, setItemFilter] = useState("");
@@ -59,7 +65,7 @@ export function ItemwiseLeastCost() {
         candidate.id === prod.itemId ||
         String(candidate.erp ?? "").trim() === erp
       );
-      const itemName = item?.name || String(prod.itemId || "Unknown Item");
+      const itemName = item?.name || (item as any)?.itemName || String((prod as any).itemName || prod.itemId || "Unknown Item");
 
       if (!erpMap.has(erp) || gsm < erpMap.get(erp)!.gsm) {
         erpMap.set(erp, {
