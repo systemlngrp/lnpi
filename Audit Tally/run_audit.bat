@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
 python -m pip install -q -r requirements.txt
-python audit_tally.py --once
+python audit_tally.py
 pause
