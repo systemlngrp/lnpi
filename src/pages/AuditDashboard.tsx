@@ -1,18 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useData } from "../hooks/useData";
-import { useNpdItems } from "../hooks/useNpdItems";
 import { getInvoiceGrandTotal } from "../lib/gatePasses";
-import { buildReelStockRows } from "../lib/reelStock";
 import type {
   AuditDashboardSnapshot,
   Invoice,
-  Material,
   MaterialIn,
-  MaterialInPackingSlip,
   MaterialIssue,
   MaterialIssueLine,
-  MaterialIssueReelLine,
-  MaterialReturnReelLine,
   Production,
   Supplier,
 } from "../types";
@@ -55,11 +49,7 @@ type AuditMetricKey =
   | "consumptionValue"
   | "manufacturingValue"
   | "saleValue"
-  | "debitNote"
-  | "npdStockValue"
-  | "npdStockQty"
-  | "reelStockQty"
-  | "reelStockValue";
+  | "debitNote";
 
 type AuditMetric = {
   key: AuditMetricKey;
@@ -234,15 +224,12 @@ export function AuditDashboard() {
   const [materialIssueLines] = useData<MaterialIssueLine>("material-issue-lines", []);
   const [invoices] = useData<Invoice>("invoices", []);
   const [productions] = useData<Production>("productions", []);
-  const [materials] = useData<Material>("materials", []);
-  const [packingSlips] = useData<MaterialInPackingSlip>("material-in-packing-slips", []);
-  const [issueReelLines] = useData<MaterialIssueReelLine>("material-issue-reel-lines", []);
-  const [returnReelLines] = useData<MaterialReturnReelLine>("material-return-reel-lines", []);
   const [suppliers] = useData<Supplier>("suppliers", []);
   const [companies] = useData<Company>("companies", []);
-  const [compareMetricKey, setCompareMetricKey] = useState<AuditMetricKey | null>(null);
+  // Compare panels the user opened or closed by hand. A row not listed here opens on its own
+  // when it has a difference, so mismatches are listed without any click.
+  const [compareOverrides, setCompareOverrides] = useState<Partial<Record<AuditMetricKey, boolean>>>({});
   const [tallyVoucherRecords] = useData<AuditTallyVoucherRecord>("audit_tally_vouchers", []);
-  const npdItems = useNpdItems();
   const [snapshots] = useData<AuditDashboardSnapshot>("audit_dashboard_snapshots", []);
   const [tallyValues, setTallyValues] = useState<TallyValues>(getSnapshotValues());
   const [fetchedAt, setFetchedAt] = useState("");
@@ -307,45 +294,6 @@ export function AuditDashboard() {
         ? Number(tallyValues.manufacturingValueTally)
         : postedManufacturingCostTotal;
 
-    const activeNpdItems = npdItems.filter((item) => Number(item.balance || 0) > 0);
-    const npdStockValue = roundMoney(
-      activeNpdItems.reduce((sum, item) => sum + Number(item.balance || 0) * Number(item.rate || 0), 0)
-    );
-    const npdStockCount = activeNpdItems.length;
-
-    // NPD Stock Qty: compare Tally stock qty vs App balance qty per item
-    const npdItemsWithTallyStock = npdItems.filter((item) => item.tallyStock != null);
-    const npdStockQtyTally = roundMoney(
-      npdItemsWithTallyStock.reduce((sum, item) => sum + Number(item.tallyStock || 0), 0)
-    );
-    const npdStockQtyCountTally = npdItemsWithTallyStock.length;
-    const npdStockQtyApp = roundMoney(
-      npdItems.reduce((sum, item) => sum + Number(item.balance || 0), 0)
-    );
-    const npdStockQtyCountApp = npdItems.filter((item) => Number(item.balance || 0) > 0).length;
-
-    const reelStockRows = buildReelStockRows({
-      materials,
-      materialIn,
-      packingSlips,
-      issueReelLines,
-      returnReelLines,
-      suppliers,
-    });
-    const availableReelRows = reelStockRows.filter((row) => row.availableWeight > 0);
-    const reelStockValue = roundMoney(
-      availableReelRows.reduce((sum, row) => sum + Number(row.valuation || 0), 0)
-    );
-    const reelStockQtyApp = roundMoney(
-      availableReelRows.reduce((sum, row) => sum + Number(row.availableWeight || 0), 0)
-    );
-    const materialsWithTallyStock = materials.filter((material) => material.type === "Reel" && material.tallyStock != null);
-    const reelStockQtyTally = roundMoney(
-      materialsWithTallyStock.reduce((sum, material) => sum + Number(material.tallyStock || 0), 0)
-    );
-    const reelStockQtyCountTally = materialsWithTallyStock.length;
-    const reelStockCount = availableReelRows.length;
-
     return {
       invoiceValue: roundMoney(
         tallyPostedMaterialIn.reduce((sum, entry) => {
@@ -363,19 +311,8 @@ export function AuditDashboard() {
       saleCount: tallyPostedInvoices.length,
       debitNote: roundMoney(tallyPostedDebitNotes.reduce((sum, entry) => sum + Number(entry.debitNoteAmount || 0), 0)),
       debitNoteCount: tallyPostedDebitNotes.filter((entry) => roundMoney(Number(entry.debitNoteAmount || 0)) !== 0).length,
-      npdStockValue,
-      npdStockCount,
-      npdStockQtyTally,
-      npdStockQtyCountTally,
-      npdStockQtyApp,
-      npdStockQtyCountApp,
-      reelStockValue,
-      reelStockQtyApp,
-      reelStockQtyTally,
-      reelStockQtyCountTally,
-      reelStockCount,
     };
-  }, [invoices, issueReelLines, materialIn, materialIssueLines, materialIssues, materials, npdItems, packingSlips, productions, returnReelLines, suppliers, tallyValues.manufacturingValueTally]);
+  }, [invoices, materialIn, materialIssueLines, materialIssues, productions, tallyValues.manufacturingValueTally]);
 
   const metrics = useMemo<AuditMetric[]>(() => {
     const baseMetrics: Array<Omit<AuditMetric, "difference">> = [
@@ -384,10 +321,6 @@ export function AuditDashboard() {
       { key: "manufacturingValue", label: "Manufacturing Journal Audit", appValue: appValues.manufacturingValue, tallyValue: tallyValues.manufacturingValueTally, appCount: appValues.manufacturingCount, tallyCount: tallyValues.manufacturingCountTally },
       { key: "saleValue", label: "Sale Value", appValue: appValues.saleValue, tallyValue: tallyValues.saleValueTally, appCount: appValues.saleCount, tallyCount: tallyValues.saleCountTally },
       { key: "debitNote", label: "Debit Note", appValue: appValues.debitNote, tallyValue: tallyValues.debitNoteTally, appCount: appValues.debitNoteCount, tallyCount: tallyValues.debitNoteCountTally },
-      { key: "npdStockValue", label: "NPD Stock Valuation", appValue: appValues.npdStockValue, tallyValue: tallyValues.npdStockValueTally, appCount: appValues.npdStockCount, tallyCount: tallyValues.npdStockCountTally },
-      { key: "npdStockQty", label: "NPD Stock (Qty)", appValue: appValues.npdStockQtyApp, tallyValue: appValues.npdStockQtyTally, appCount: appValues.npdStockQtyCountApp, tallyCount: appValues.npdStockQtyCountTally },
-      { key: "reelStockQty", label: "Reel Stock (Qty)", appValue: appValues.reelStockQtyApp, tallyValue: appValues.reelStockQtyTally, appCount: appValues.reelStockCount, tallyCount: appValues.reelStockQtyCountTally },
-      { key: "reelStockValue", label: "Reel Stock Valuation", appValue: appValues.reelStockValue, tallyValue: tallyValues.reelStockValueTally, appCount: appValues.reelStockCount, tallyCount: tallyValues.reelStockCountTally },
     ];
 
     return baseMetrics.map((metric) => ({ ...metric, difference: roundMoney(metric.tallyValue - metric.appValue) }));
@@ -395,12 +328,12 @@ export function AuditDashboard() {
 
   // Record-level app rows for the voucher compare panel. Filters mirror appValues above so the
   // per-voucher list adds up to the same App Count / App Value shown in the Value Match table.
-  const appVoucherRows = useMemo<AppVoucherRow[]>(() => {
-    if (!compareMetricKey) return [];
+  const buildAppVoucherRows = useMemo(() => {
     const supplierName = new Map(suppliers.map((supplier) => [supplier.id, supplier.name]));
     const companyName = new Map(companies.map((company) => [company.id, company.name]));
 
-    switch (compareMetricKey) {
+    return (metricKey: AuditMetricKey): AppVoucherRow[] => {
+    switch (metricKey) {
       case "invoiceValue":
         return materialIn
           .filter((entry) => String(entry.tallyTimestamp || "").trim() && String(entry.transactionNo || "").trim() !== "1")
@@ -478,33 +411,34 @@ export function AuditDashboard() {
       default:
         return [];
     }
-  }, [companies, compareMetricKey, invoices, materialIn, materialIssueLines, materialIssues, productions, suppliers]);
+    };
+  }, [companies, invoices, materialIn, materialIssueLines, materialIssues, productions, suppliers]);
 
-  const compareTallyVouchers = useMemo(() => {
-    const voucherType = compareMetricKey ? VOUCHER_TYPE_BY_METRIC[compareMetricKey] : undefined;
-    if (!voucherType) return { rows: [] as TallyVoucher[], lastSyncedAt: "" };
-    let lastSyncedAt = "";
-    const rows = tallyVoucherRecords
-      .filter((record) => record.voucherType === voucherType)
-      .map((record): TallyVoucher => {
-        if (String(record.fetchedAt || "") > lastSyncedAt) lastSyncedAt = String(record.fetchedAt || "");
-        return {
-          voucherType: record.voucherType,
-          voucherNumber: String(record.voucherNumber || ""),
-          date: String(record.voucherDate || ""),
-          reference: String(record.reference || ""),
-          party: String(record.party || ""),
-          narration: String(record.narration || ""),
-          masterId: String(record.masterId || ""),
-          guid: String(record.guid || ""),
-          amount: roundMoney(Number(record.amount || 0)),
-        };
+  // Synced Tally vouchers grouped by voucher type, plus the latest sync time per type.
+  const tallyVouchersByType = useMemo(() => {
+    const grouped = new Map<string, { rows: TallyVoucher[]; lastSyncedAt: string }>();
+    tallyVoucherRecords.forEach((record) => {
+      const group = grouped.get(record.voucherType) || { rows: [], lastSyncedAt: "" };
+      if (String(record.fetchedAt || "") > group.lastSyncedAt) group.lastSyncedAt = String(record.fetchedAt || "");
+      group.rows.push({
+        voucherType: record.voucherType,
+        voucherNumber: String(record.voucherNumber || ""),
+        date: String(record.voucherDate || ""),
+        reference: String(record.reference || ""),
+        party: String(record.party || ""),
+        narration: String(record.narration || ""),
+        masterId: String(record.masterId || ""),
+        guid: String(record.guid || ""),
+        amount: roundMoney(Number(record.amount || 0)),
       });
-    return { rows, lastSyncedAt };
-  }, [compareMetricKey, tallyVoucherRecords]);
+      grouped.set(record.voucherType, group);
+    });
+    return grouped;
+  }, [tallyVoucherRecords]);
 
-  const compareMetric = metrics.find((metric) => metric.key === compareMetricKey);
-  const compareVoucherType = compareMetricKey ? VOUCHER_TYPE_BY_METRIC[compareMetricKey] : undefined;
+  const isCompareOpen = (metric: AuditMetric) =>
+    compareOverrides[metric.key] ?? roundMoney(metric.difference) !== 0;
+  const openCompareMetrics = metrics.filter((metric) => VOUCHER_TYPE_BY_METRIC[metric.key] && isCompareOpen(metric));
 
   const differenceMetrics = metrics.filter((metric) => roundMoney(metric.difference) !== 0);
   const hasDifference = differenceMetrics.length > 0;
@@ -576,17 +510,15 @@ export function AuditDashboard() {
                       {VOUCHER_TYPE_BY_METRIC[metric.key] ? (
                         <button
                           type="button"
-                          onClick={() => setCompareMetricKey((current) => (current === metric.key ? null : metric.key))}
+                          onClick={() => setCompareOverrides((current) => ({ ...current, [metric.key]: !isCompareOpen(metric) }))}
                           className={cn(
                             "rounded border-2 border-slate-900 px-2 py-1 text-[10px] font-black uppercase shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]",
-                            compareMetricKey === metric.key ? "bg-slate-900 text-white" : mismatched ? "bg-red-600 text-white" : "bg-white text-slate-900"
+                            isCompareOpen(metric) ? "bg-slate-900 text-white" : mismatched ? "bg-red-600 text-white" : "bg-white text-slate-900"
                           )}
                         >
-                          {compareMetricKey === metric.key ? "Hide" : "Compare"}
+                          {isCompareOpen(metric) ? "Hide" : "Compare"}
                         </button>
-                      ) : (
-                        <span className="text-[10px] font-bold uppercase text-slate-400">See below</span>
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -596,17 +528,21 @@ export function AuditDashboard() {
         </div>
       </section>
 
-      {compareMetric && compareVoucherType ? (
-        <AuditVoucherCompare
-          key={compareMetric.key}
-          label={compareMetric.label}
-          voucherType={compareVoucherType}
-          appRows={appVoucherRows}
-          tallyRows={compareTallyVouchers.rows}
-          lastSyncedAt={compareTallyVouchers.lastSyncedAt}
-          onClose={() => setCompareMetricKey(null)}
-        />
-      ) : null}
+      {openCompareMetrics.map((metric) => {
+        const voucherType = VOUCHER_TYPE_BY_METRIC[metric.key] as AuditVoucherType;
+        const synced = tallyVouchersByType.get(voucherType);
+        return (
+          <AuditVoucherCompare
+            key={metric.key}
+            label={metric.label}
+            voucherType={voucherType}
+            appRows={buildAppVoucherRows(metric.key)}
+            tallyRows={synced?.rows || []}
+            lastSyncedAt={synced?.lastSyncedAt || ""}
+            onClose={() => setCompareOverrides((current) => ({ ...current, [metric.key]: false }))}
+          />
+        );
+      })}
 
     </div>
   );
