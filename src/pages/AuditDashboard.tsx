@@ -6,15 +6,12 @@ import { buildReelStockRows } from "../lib/reelStock";
 import type {
   AuditDashboardSnapshot,
   Invoice,
-  Item,
   Material,
   MaterialIn,
   MaterialInPackingSlip,
   MaterialIssue,
   MaterialIssueLine,
   MaterialIssueReelLine,
-  MaterialReturn,
-  MaterialReturnLine,
   MaterialReturnReelLine,
   Production,
   Supplier,
@@ -101,84 +98,6 @@ function roundMoney(value: number) {
 
 function formatMoney(value: number) {
   return roundMoney(value).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function firstNumber(...values: Array<number | string | null | undefined>) {
-  for (const value of values) {
-    if (value == null || value === "") continue;
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return 0;
-}
-
-function getBillingSalesQty(item: Item) {
-  return roundMoney(Number(item.invoiced || 0));
-}
-
-function normalizeAuditKey(value: unknown) {
-  return String(value || "").trim();
-}
-
-function getAuditMfjAppQty(
-  item: Item,
-  productions: Production[],
-  materialIssues: MaterialIssue[],
-  materialIssueLines: MaterialIssueLine[],
-  materialReturns: MaterialReturn[],
-  materialReturnLines: MaterialReturnLine[]
-) {
-  const itemIds = new Set(
-    [item.id, (item as any).npdId, (item as any).itemId]
-      .map((value) => normalizeAuditKey(value))
-      .filter(Boolean)
-  );
-  const itemErp = normalizeAuditKey(item.erp);
-  const countedProductionIds = new Set<string>();
-  const activeProductions = productions.filter((production) => !production.cancelTimestamp && production.status !== "Cancelled");
-  const productionIdSet = new Set(activeProductions.map((production) => normalizeAuditKey(production.id)).filter(Boolean));
-  const productionJobNoSet = new Set(activeProductions.map((production) => normalizeAuditKey(production.transactionNo)).filter(Boolean));
-
-  const productionQty = activeProductions.reduce((sum, production) => {
-    const productionId = normalizeAuditKey(production.id);
-    if (productionId && countedProductionIds.has(productionId)) return sum;
-
-    const directItemMatch = [production.npdId, production.itemId].some((value) => itemIds.has(normalizeAuditKey(value)));
-    const masterErpMatch = Boolean(itemErp) && normalizeAuditKey(production.masterErp) === itemErp;
-    if (!directItemMatch && !masterErpMatch) return sum;
-
-    if (productionId) countedProductionIds.add(productionId);
-    return sum + Number(production.prodFromFFG || 0);
-  }, 0);
-
-  if (roundMoney(productionQty) !== 0) return roundMoney(productionQty);
-
-  const isManufacturingEntry = (entry: { productionId?: string; jobNo?: string }) => {
-    const productionId = normalizeAuditKey(entry.productionId);
-    if (productionId) return productionIdSet.has(productionId);
-    const jobNo = normalizeAuditKey(entry.jobNo);
-    return jobNo ? productionJobNoSet.has(jobNo) : false;
-  };
-  const issueIdSet = new Set(
-    materialIssues
-      .filter((issue) => !isCancelledIssue(issue) && !isNotApplicableIssue(issue) && isManufacturingEntry(issue))
-      .map((issue) => normalizeAuditKey(issue.id))
-      .filter(Boolean)
-  );
-  const returnIdSet = new Set(
-    materialReturns
-      .filter(isManufacturingEntry)
-      .map((entry) => normalizeAuditKey(entry.id))
-      .filter(Boolean)
-  );
-  const issuedQty = materialIssueLines
-    .filter((line) => issueIdSet.has(normalizeAuditKey(line.materialIssueId)) && itemIds.has(normalizeAuditKey(line.materialId)))
-    .reduce((sum, line) => sum + Number(line.qty || 0), 0);
-  const returnedQty = materialReturnLines
-    .filter((line) => returnIdSet.has(normalizeAuditKey(line.materialReturnId)) && itemIds.has(normalizeAuditKey(line.materialId)))
-    .reduce((sum, line) => sum + Number(line.qty || 0), 0);
-
-  return roundMoney(issuedQty - returnedQty);
 }
 
 function formatCount(value: number) {
@@ -313,8 +232,6 @@ export function AuditDashboard() {
   const [materialIn] = useData<MaterialIn>("material-in", []);
   const [materialIssues] = useData<MaterialIssue>("material-issues", []);
   const [materialIssueLines] = useData<MaterialIssueLine>("material-issue-lines", []);
-  const [materialReturns] = useData<MaterialReturn>("material-returns", []);
-  const [materialReturnLines] = useData<MaterialReturnLine>("material-return-lines", []);
   const [invoices] = useData<Invoice>("invoices", []);
   const [productions] = useData<Production>("productions", []);
   const [materials] = useData<Material>("materials", []);
@@ -457,7 +374,7 @@ export function AuditDashboard() {
       reelStockQtyCountTally,
       reelStockCount,
     };
-  }, [invoices, issueReelLines, materialIn, materialIssueLines, materialIssues, materialReturnLines, materialReturns, materials, npdItems, packingSlips, productions, returnReelLines, suppliers, tallyValues.manufacturingValueTally]);
+  }, [invoices, issueReelLines, materialIn, materialIssueLines, materialIssues, materials, npdItems, packingSlips, productions, returnReelLines, suppliers, tallyValues.manufacturingValueTally]);
 
   const metrics = useMemo<AuditMetric[]>(() => {
     const baseMetrics: Array<Omit<AuditMetric, "difference">> = [
@@ -594,46 +511,6 @@ export function AuditDashboard() {
     [negativeOpeningNpdRows]
   );
 
-  const npdItemStockMismatchExcelRows = useMemo(
-    () =>
-      npdItems
-        .filter((item) => {
-          const appStock = roundMoney(Number(item.balance || 0));
-          const tallyStock = roundMoney(Number(item.tallyStock || 0));
-          const mfjApp = getAuditMfjAppQty(item, productions, materialIssues, materialIssueLines, materialReturns, materialReturnLines);
-          const mfgTally = roundMoney(firstNumber(item.TallyMFJQty, item.tallyMFJQty));
-          const salesApp = getBillingSalesQty(item);
-          const salesTally = roundMoney(firstNumber(item.TallySalesQty, item.tallySalesQty)); return (
-            roundMoney(tallyStock - appStock) !== 0 ||
-            roundMoney(mfgTally - mfjApp) !== 0 ||
-            roundMoney(salesTally - salesApp) !== 0
-          );
-        })
-        .map((item) => {
-          const opening = roundMoney(Number(item.opening || 0));
-          const mfjApp = getAuditMfjAppQty(item, productions, materialIssues, materialIssueLines, materialReturns, materialReturnLines);
-          const mfgTally = roundMoney(firstNumber(item.TallyMFJQty, item.tallyMFJQty));
-          const salesApp = getBillingSalesQty(item);
-          const salesTally = roundMoney(firstNumber(item.TallySalesQty, item.tallySalesQty));
-          const appStock = roundMoney(Number(item.balance || 0));
-          const tallyStock = roundMoney(Number(item.tallyStock || 0));
-          const diff = roundMoney(tallyStock - appStock);
-
-          return {
-            "Item Name": item.name,
-            Opening: opening,
-            "MFJ App": mfjApp,
-            "MFG Tally": mfgTally,
-            "Sales App": salesApp,
-            "Sales Tally": salesTally,
-            "App Stock (Balance)": appStock,
-            "Tally Stock": tallyStock,
-            Difference: diff,
-            Status: "DIFFERENCE",
-          };
-        }),
-    [materialIssueLines, materialIssues, materialReturnLines, materialReturns, npdItems, productions]
-  );
   const reelMaterialMismatchRows = useMemo<ReelMaterialMismatchRow[]>(() => {
     const reelStockRows = buildReelStockRows({
       materials,
@@ -833,90 +710,6 @@ export function AuditDashboard() {
                   </tr>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-      <section className="overflow-hidden rounded-xl border-2 border-slate-900 bg-white shadow-[4px_4px_0px_0px_rgba(15,23,42,1)]">
-        <div className="bg-gradient-to-r from-slate-950 via-slate-900 to-indigo-950 px-3 py-2 text-[11px] font-black uppercase tracking-[0.16em] text-white border-b-2 border-slate-900 flex justify-between items-center gap-3">
-          <span>NPD Item Stock Mismatch Breakdown (Tally Stock vs App Balance)</span>
-          <div className="flex shrink-0 items-center gap-2">
-            <span className="text-[10px] text-slate-300 font-normal">
-              Showing Mismatched Items ({npdItems.filter((item) => {
-              const appStock = roundMoney(Number(item.balance || 0));
-              const tallyStock = roundMoney(Number(item.tallyStock || 0));
-              const mfjApp = getAuditMfjAppQty(item, productions, materialIssues, materialIssueLines, materialReturns, materialReturnLines);
-              const mfgTally = roundMoney(firstNumber(item.TallyMFJQty, item.tallyMFJQty));
-              const salesApp = getBillingSalesQty(item);
-              const salesTally = roundMoney(firstNumber(item.TallySalesQty, item.tallySalesQty)); return (
-                roundMoney(tallyStock - appStock) !== 0 ||
-                roundMoney(mfgTally - mfjApp) !== 0 ||
-                roundMoney(salesTally - salesApp) !== 0
-              );
-            }).length})
-            </span>
-            <ExcelExport data={npdItemStockMismatchExcelRows} fileName="NPD_Item_Stock_Mismatch" sheetName="NPD Mismatch" className="h-7 border-white/40 bg-white px-2 py-0 text-[10px] text-slate-950 hover:bg-slate-100" />
-          </div>
-        </div>
-        <div className="max-h-[500px] overflow-y-auto overflow-x-auto">
-          <table className="min-w-full border-collapse text-xs">
-            <thead className="bg-slate-100 sticky top-0 z-10">
-              <tr className="divide-x divide-slate-900 border-b-2 border-slate-900">
-                <th className="px-3 py-2 text-left text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Item Name</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Opening</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">MFJ App</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">MFG Tally</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Sales App</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Sales Tally</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">App Stock (Balance)</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Tally Stock</th>
-                <th className="px-3 py-2 text-right text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Difference</th>
-                <th className="px-3 py-2 text-left text-[10px] font-black uppercase tracking-[0.14em] text-slate-700">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-900 bg-white">
-              {npdItems
-                .filter((item) => {
-                  const appStock = roundMoney(Number(item.balance || 0));
-                  const tallyStock = roundMoney(Number(item.tallyStock || 0));
-                  const mfjApp = getAuditMfjAppQty(item, productions, materialIssues, materialIssueLines, materialReturns, materialReturnLines);
-                  const mfgTally = roundMoney(firstNumber(item.TallyMFJQty, item.tallyMFJQty));
-                  const salesApp = getBillingSalesQty(item);
-                  const salesTally = roundMoney(firstNumber(item.TallySalesQty, item.tallySalesQty)); return (
-                    roundMoney(tallyStock - appStock) !== 0 ||
-                    roundMoney(mfgTally - mfjApp) !== 0 ||
-                    roundMoney(salesTally - salesApp) !== 0
-                  );
-                })
-                .map((item, index) => {
-                  const opening = roundMoney(Number(item.opening || 0));
-                  const mfjApp = getAuditMfjAppQty(item, productions, materialIssues, materialIssueLines, materialReturns, materialReturnLines);
-                  const mfgTally = roundMoney(firstNumber(item.TallyMFJQty, item.tallyMFJQty));
-                  const salesApp = getBillingSalesQty(item);
-                  const salesTally = roundMoney(firstNumber(item.TallySalesQty, item.tallySalesQty));
-                  const mfjMismatch = roundMoney(mfgTally - mfjApp) !== 0;
-                  const salesMismatch = roundMoney(salesTally - salesApp) !== 0;
-                  const appStock = roundMoney(Number(item.balance || 0));
-                  const tallyStock = roundMoney(Number(item.tallyStock || 0));
-                  const diff = roundMoney(tallyStock - appStock); return (
-                    <tr key={item.id || index} className="divide-x divide-slate-900 bg-red-50/50">
-                      <td className="px-3 py-2 text-xs font-bold text-slate-900">{item.name}</td>
-                      <td className="px-3 py-2 text-right text-xs font-black text-slate-900">{formatMoney(opening)}</td>
-                      <td className={cn("px-3 py-2 text-right text-xs font-black text-indigo-800", mfjMismatch && "bg-red-100 text-red-800")}>{formatMoney(mfjApp)}</td>
-                      <td className={cn("px-3 py-2 text-right text-xs font-black text-slate-900", mfjMismatch && "bg-red-100 text-red-800")}>{formatMoney(mfgTally)}</td>
-                      <td className={cn("px-3 py-2 text-right text-xs font-black text-indigo-800", salesMismatch && "bg-red-100 text-red-800")}>{formatMoney(salesApp)}</td>
-                      <td className={cn("px-3 py-2 text-right text-xs font-black text-slate-900", salesMismatch && "bg-red-100 text-red-800")}>{formatMoney(salesTally)}</td>
-                      <td className="px-3 py-2 text-right text-xs font-black text-indigo-800">{formatMoney(appStock)}</td>
-                      <td className="px-3 py-2 text-right text-xs font-black text-slate-900">{formatMoney(tallyStock)}</td>
-                      <td className="px-3 py-2 text-right text-xs font-black text-red-700">{formatMoney(diff)}</td>
-                      <td className="px-3 py-2">
-                        <span className="inline-flex rounded-full border border-red-800 bg-red-50 px-2 py-0.5 text-[9px] font-black uppercase text-red-700">
-                          DIFFERENCE
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
             </tbody>
           </table>
         </div>
