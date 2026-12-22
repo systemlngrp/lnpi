@@ -1,7 +1,7 @@
 """LNPI Audit Tally: fetch vouchers from Tally and save them for the Audit Dashboard.
 
 Each voucher type is fetched from its own start date (VOUCHER_START_DATES) up to today.
-Run `python audit_tally.py --once`, or double-click run_audit.bat. See README.md.
+Run `python audit_tally.py` (or the Run button in VS Code, or run_audit.bat). See README.md.
 """
 
 import argparse
@@ -36,7 +36,11 @@ def get_runtime_base_dir() -> Path:
 BASE_DIR = get_runtime_base_dir()
 LOG_FILE = BASE_DIR / "tally_audit_dashboard_helper.log"
 VOUCHER_LOG_FILE = BASE_DIR / "voucher_amount_log.log"
-ENV_FILE = BASE_DIR / "tally_audit_dashboard_helper.env"
+# Either file name works; tally_audit_dashboard_helper.env wins if both exist.
+ENV_FILE = next(
+    (path for path in (BASE_DIR / "tally_audit_dashboard_helper.env", BASE_DIR / ".env") if path.exists()),
+    BASE_DIR / ".env",
+)
 
 
 def setup_logger() -> logging.Logger:
@@ -375,9 +379,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--once",
         action="store_true",
-        help="Fetch data once and exit instead of running as an HTTP server. "
+        help="Fetch data once and exit. This is the default. "
         "If dates are omitted, each voucher type runs from its own start date to today.",
     )
+    parser.add_argument("--server", action="store_true", help="Run as an HTTP server instead of fetching once")
     parser.add_argument("--date-from", default="", help="Start date (YYYY-MM-DD) for all voucher types")
     parser.add_argument("--date-to", default="", help="End date (YYYY-MM-DD) for all voucher types; default today")
     return parser.parse_args(argv)
@@ -1218,7 +1223,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    if args.once or args.date_from or args.date_to:
+    if not args.server:
         try:
             saved = run_once(args.date_from, args.date_to)
         except Exception as error:
@@ -1251,7 +1256,7 @@ def main(argv: list[str] | None = None) -> None:
         LOGGER.info("Auto-fetch on startup is disabled; server will wait for an API request.")
     LOGGER.info("Server mode: send GET or POST to /audit-dashboard/tally-values (dates optional).")
     LOGGER.info("Voucher compare: GET /audit-dashboard/tally-vouchers?voucherType=Purchase&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD")
-    LOGGER.info("Or use --once to fetch immediately and exit.")
+    LOGGER.info("Or run without --server to fetch immediately and exit.")
     server.serve_forever()
 
 

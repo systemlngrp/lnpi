@@ -3,14 +3,7 @@
 The Audit Dashboard's voucher compare reads this table and puts every app record next to
 its Tally voucher, flagging amount differences and vouchers missing on either side.
 
-Use it from the Tally audit helper that already fetches Tally values. Add these two lines
-at the bottom of that script, just above `if __name__ == "__main__":`
-
-    from tally_voucher_db_sync import wrap_persist
-    persist_audit_snapshot = wrap_persist(persist_audit_snapshot)
-
-Every time the helper saves its audit snapshot (auto-fetch, --once or an API request), the
-vouchers it fetched are saved as well, and the result gains a `tallyVoucherRows` count.
+This file is a helper used by audit_tally.py. Run audit_tally.py, not this file.
 
 It reads the same DB settings as the helper (LNPI_DB_* or DB_* variables, or the
 tally_audit_dashboard_helper.env file next to this script).
@@ -270,3 +263,7 @@ def wrap_persist(persist_fn: Callable[..., dict[str, Any]]) -> Callable[..., dic
         return db_result
 
     return wrapped
+
+
+if __name__ == "__main__":
+    sys.exit("This file is only a helper and fetches nothing. Run audit_tally.py instead.")
