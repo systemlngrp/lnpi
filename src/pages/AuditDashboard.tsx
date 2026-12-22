@@ -19,7 +19,7 @@ import type {
 import { cn } from "../lib/utils";
 import { formatDate } from "../lib/serial";
 import { ExcelExport } from "../components/ExcelExport";
-import { AuditVoucherCompare, type AppVoucherRow, type AuditVoucherType } from "../components/AuditVoucherCompare";
+import { AuditVoucherCompare, type AppVoucherRow, type AuditVoucherType, type TallyVoucher } from "../components/AuditVoucherCompare";
 import type { Company } from "../types";
 
 const VOUCHER_TYPE_BY_METRIC: Partial<Record<string, AuditVoucherType>> = {
@@ -28,6 +28,21 @@ const VOUCHER_TYPE_BY_METRIC: Partial<Record<string, AuditVoucherType>> = {
   manufacturingValue: "Manufacturing Journal",
   saleValue: "Sales",
   debitNote: "Debit Note",
+};
+
+/** Row of the audit_tally_vouchers table, written by the Tally audit helper. */
+type AuditTallyVoucherRecord = {
+  id: string;
+  voucherType: string;
+  voucherNumber?: string;
+  voucherDate?: string;
+  reference?: string;
+  party?: string;
+  narration?: string;
+  masterId?: string;
+  guid?: string;
+  amount?: number | string;
+  fetchedAt?: string;
 };
 
 function cleanKeys(...values: unknown[]) {
@@ -241,6 +256,7 @@ export function AuditDashboard() {
   const [suppliers] = useData<Supplier>("suppliers", []);
   const [companies] = useData<Company>("companies", []);
   const [compareMetricKey, setCompareMetricKey] = useState<AuditMetricKey | null>(null);
+  const [tallyVoucherRecords] = useData<AuditTallyVoucherRecord>("audit_tally_vouchers", []);
   const npdItems = useNpdItems();
   const [snapshots] = useData<AuditDashboardSnapshot>("audit_dashboard_snapshots", []);
   const [tallyValues, setTallyValues] = useState<TallyValues>(getSnapshotValues());
@@ -479,6 +495,29 @@ export function AuditDashboard() {
     }
   }, [companies, compareMetricKey, invoices, materialIn, materialIssueLines, materialIssues, productions, suppliers]);
 
+  const compareTallyVouchers = useMemo(() => {
+    const voucherType = compareMetricKey ? VOUCHER_TYPE_BY_METRIC[compareMetricKey] : undefined;
+    if (!voucherType) return { rows: [] as TallyVoucher[], lastSyncedAt: "" };
+    let lastSyncedAt = "";
+    const rows = tallyVoucherRecords
+      .filter((record) => record.voucherType === voucherType)
+      .map((record): TallyVoucher => {
+        if (String(record.fetchedAt || "") > lastSyncedAt) lastSyncedAt = String(record.fetchedAt || "");
+        return {
+          voucherType: record.voucherType,
+          voucherNumber: String(record.voucherNumber || ""),
+          date: String(record.voucherDate || ""),
+          reference: String(record.reference || ""),
+          party: String(record.party || ""),
+          narration: String(record.narration || ""),
+          masterId: String(record.masterId || ""),
+          guid: String(record.guid || ""),
+          amount: roundMoney(Number(record.amount || 0)),
+        };
+      });
+    return { rows, lastSyncedAt };
+  }, [compareMetricKey, tallyVoucherRecords]);
+
   const compareMetric = metrics.find((metric) => metric.key === compareMetricKey);
   const compareVoucherType = compareMetricKey ? VOUCHER_TYPE_BY_METRIC[compareMetricKey] : undefined;
 
@@ -661,6 +700,8 @@ export function AuditDashboard() {
           label={compareMetric.label}
           voucherType={compareVoucherType}
           appRows={appVoucherRows}
+          tallyRows={compareTallyVouchers.rows}
+          lastSyncedAt={compareTallyVouchers.lastSyncedAt}
           onClose={() => setCompareMetricKey(null)}
         />
       ) : null}

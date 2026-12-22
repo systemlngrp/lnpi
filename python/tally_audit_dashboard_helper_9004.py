@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import logging
@@ -203,6 +204,96 @@ def get_snapshot_id(date_from: str, date_to: str) -> str:
     return f"audit-{date_from or 'all'}-{date_to or 'all'}"
 
 
+AUDIT_TALLY_VOUCHERS_DDL = """
+    CREATE TABLE IF NOT EXISTS `audit_tally_vouchers` (
+      `id` VARCHAR(64) PRIMARY KEY,
+      `voucherType` VARCHAR(100) NOT NULL,
+      `voucherNumber` VARCHAR(255),
+      `voucherDate` VARCHAR(20),
+      `reference` VARCHAR(255),
+      `party` VARCHAR(255),
+      `narration` TEXT,
+      `masterId` VARCHAR(64),
+      `guid` VARCHAR(255),
+      `amount` DECIMAL(15,2) NOT NULL DEFAULT 0,
+      `fetchedAt` VARCHAR(50),
+      `updatedBy` VARCHAR(255),
+      `updateTimestamp` VARCHAR(255),
+      KEY `idx_audit_tally_vouchers_type_date` (`voucherType`, `voucherDate`)
+    )
+"""
+
+
+def to_iso_date(value: str) -> str:
+    """YYYY-MM-DD for any date the helper accepts (YYYY-MM-DD, DD/MM/YYYY or Tally's YYYYMMDD)."""
+    text = str(value or "").strip()
+    if re.fullmatch(r"\d{8}", text):
+        return format_tally_date(text)
+    return format_tally_date(normalize_date_for_tally(text))
+
+
+def get_tally_voucher_row_id(detail: dict[str, Any]) -> str:
+    identity = detail.get("masterId") or detail.get("guid") or f"{detail.get('voucherNumber')}|{detail.get('date')}|{detail.get('amount')}"
+    return hashlib.sha1(f"{detail.get('voucherType')}|{identity}".encode("utf-8")).hexdigest()
+
+
+def persist_tally_vouchers(cursor: Any, values: dict[str, Any], timestamp: str) -> int:
+    """Replace the stored vouchers for every voucher type and date range that was just fetched.
+
+    Deleting by type + range first means a voucher deleted or cancelled in Tally also
+    disappears from the dashboard on the next fetch.
+    """
+    voucher_ranges = values.get("voucherRanges") if isinstance(values.get("voucherRanges"), dict) else {}
+    details = values.get("voucherDetails") if isinstance(values.get("voucherDetails"), list) else []
+
+    for field, voucher_type in VOUCHER_TYPES.items():
+        voucher_range = voucher_ranges.get(field) or {}
+        if not voucher_range.get("dateFrom") or not voucher_range.get("dateTo"):
+            continue
+        cursor.execute(
+            "DELETE FROM `audit_tally_vouchers` WHERE `voucherType` = %s AND `voucherDate` BETWEEN %s AND %s",
+            (voucher_type, to_iso_date(voucher_range["dateFrom"]), to_iso_date(voucher_range["dateTo"])),
+        )
+
+    rows = []
+    for detail in details:
+        voucher_type = str(detail.get("voucherType") or "")
+        if voucher_type not in FIELD_BY_VOUCHER_TYPE:
+            continue
+        rows.append(
+            (
+                get_tally_voucher_row_id(detail),
+                voucher_type,
+                str(detail.get("voucherNumber") or "")[:255],
+                str(detail.get("date") or ""),
+                str(detail.get("reference") or "")[:255],
+                str(detail.get("party") or "")[:255],
+                str(detail.get("narration") or ""),
+                str(detail.get("masterId") or "")[:64],
+                str(detail.get("guid") or "")[:255],
+                round_money(float(detail.get("amount") or 0)),
+                timestamp,
+                "Tally Audit Helper",
+                timestamp,
+            )
+        )
+    if rows:
+        cursor.executemany(
+            """
+            INSERT INTO `audit_tally_vouchers`
+              (id, voucherType, voucherNumber, voucherDate, reference, party, narration, masterId, guid, amount, fetchedAt, updatedBy, updateTimestamp)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            ON DUPLICATE KEY UPDATE
+              voucherType = VALUES(voucherType), voucherNumber = VALUES(voucherNumber), voucherDate = VALUES(voucherDate),
+              reference = VALUES(reference), party = VALUES(party), narration = VALUES(narration),
+              masterId = VALUES(masterId), guid = VALUES(guid), amount = VALUES(amount),
+              fetchedAt = VALUES(fetchedAt), updatedBy = VALUES(updatedBy), updateTimestamp = VALUES(updateTimestamp)
+            """,
+            rows,
+        )
+    return len(rows)
+
+
 def persist_audit_snapshot(date_from: str, date_to: str, values: dict[str, Any]) -> dict[str, Any]:
     snapshot_id = get_snapshot_id(date_from, date_to)
     config, missing = get_db_config()
@@ -274,11 +365,14 @@ def persist_audit_snapshot(date_from: str, date_to: str, values: dict[str, Any])
             autocommit=False,
         )
         cursor = connection.cursor()
+        # DDL commits implicitly in MySQL, so run it before the snapshot/voucher writes.
+        cursor.execute(AUDIT_TALLY_VOUCHERS_DDL)
         cursor.execute(sql, params)
+        voucher_rows = persist_tally_vouchers(cursor, values, timestamp)
         connection.commit()
         cursor.close()
-        LOGGER.info("Audit snapshot %s persisted successfully", snapshot_id)
-        return {"dbPersisted": True, "snapshotId": snapshot_id}
+        LOGGER.info("Audit snapshot %s persisted successfully with %s Tally voucher row(s)", snapshot_id, voucher_rows)
+        return {"dbPersisted": True, "snapshotId": snapshot_id, "tallyVoucherRows": voucher_rows}
     except Exception as error:
         LOGGER.exception("Failed to persist audit snapshot %s: %s", snapshot_id, error)
         return {"dbPersisted": False, "snapshotId": snapshot_id, "dbError": str(error)}
@@ -728,13 +822,17 @@ def get_voucher_amount(voucher: ET.Element, fallback_voucher_type: str = "") -> 
 def build_voucher_detail(voucher: ET.Element, amount: float, fallback_voucher_type: str = "") -> dict[str, Any]:
     """One row per voucher for the Audit Dashboard side-by-side compare."""
     raw_date = child_text(voucher, ("DATE",))
+    tally_voucher_type = (
+        child_text(voucher, ("VOUCHERTYPENAME", "VOUCHERTYPE")) or str(voucher.get("VCHTYPE") or "") or fallback_voucher_type
+    )
     return {
         "voucherNumber": child_text(voucher, ("VOUCHERNUMBER", "VOUCHERNUM", "VOUCHERNO")) or str(voucher.get("VOUCHERNUMBER") or ""),
         "voucherDate": raw_date,
         "date": format_tally_date(raw_date),
-        "voucherType": child_text(voucher, ("VOUCHERTYPENAME", "VOUCHERTYPE"))
-        or str(voucher.get("VCHTYPE") or "")
-        or fallback_voucher_type,
+        # The type that was requested (Purchase, Sales, ...), so sub-types such as "Purchase GST"
+        # stay grouped with the dashboard row whose total they are part of.
+        "voucherType": fallback_voucher_type or tally_voucher_type,
+        "tallyVoucherType": tally_voucher_type,
         "reference": child_text(voucher, ("REFERENCE",)),
         "party": child_text(voucher, ("PARTYLEDGERNAME", "PARTYNAME")),
         "narration": child_text(voucher, ("NARRATION",)),

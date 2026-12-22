@@ -5122,6 +5122,27 @@ await db.query(`
         )
       `);
 
+      // One row per Tally voucher, written by the Tally audit helper on every fetch.
+      // Read by the Audit Dashboard voucher compare (app record vs Tally voucher, side by side).
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS \`audit_tally_vouchers\` (
+          \`id\` VARCHAR(64) PRIMARY KEY,
+          \`voucherType\` VARCHAR(100) NOT NULL,
+          \`voucherNumber\` VARCHAR(255),
+          \`voucherDate\` VARCHAR(20),
+          \`reference\` VARCHAR(255),
+          \`party\` VARCHAR(255),
+          \`narration\` TEXT,
+          \`masterId\` VARCHAR(64),
+          \`guid\` VARCHAR(255),
+          \`amount\` DECIMAL(15,2) NOT NULL DEFAULT 0,
+          \`fetchedAt\` VARCHAR(50),
+          \`updatedBy\` VARCHAR(255),
+          \`updateTimestamp\` VARCHAR(255),
+          KEY \`idx_audit_tally_vouchers_type_date\` (\`voucherType\`, \`voucherDate\`)
+        )
+      `);
+
       await db.query(`
         CREATE TABLE IF NOT EXISTS \`fixed_monthly_expenses\` (
           \`id\` VARCHAR(36) PRIMARY KEY,
@@ -8007,7 +8028,7 @@ app.get("/api/truck-status-logs", async (req, res) => {
   }
 });
 // Routes
-const entities = ["item_groups", "material_groups", "items", "materials", "tally_change_log", "indents", "indent_lines", "purchase_orders", "purchase_order_lines", "gate_entries", "gate_entry_photos", "material_in_packing_slips", "material_issues", "material_issue_lines", "material_issue_reel_lines", "material_returns", "material_return_lines", "material_return_reel_lines", "suppliers", "states", "units", "color_masters", "gst_rate_masters", "expense_masters", "companies", "machines", "orders", "orders_schedule", "realization_rate_chart", "material_in", "direct_credit_notes", "users", "productions", "production_processing", "consumptions", "sample_requests", "boardline_qc_checks", "printing_qc_checks", "trucks", "dispatch_plans", "loading_slips", "material_visit", "invoices", "invoice_line_items", "gate_passes", "services", "npd", "php_item_master", "plate_item_master", "php_job_master", "plate_job_master", "php_loading_slips", "plate_loading_slips", "settings", "fixed_monthly_expenses", "fixed_daily_expenses", "audit_dashboard_snapshots", "physical_stock_sessions", "reel_stock_taker_logs"];
+const entities = ["item_groups", "material_groups", "items", "materials", "tally_change_log", "indents", "indent_lines", "purchase_orders", "purchase_order_lines", "gate_entries", "gate_entry_photos", "material_in_packing_slips", "material_issues", "material_issue_lines", "material_issue_reel_lines", "material_returns", "material_return_lines", "material_return_reel_lines", "suppliers", "states", "units", "color_masters", "gst_rate_masters", "expense_masters", "companies", "machines", "orders", "orders_schedule", "realization_rate_chart", "material_in", "direct_credit_notes", "users", "productions", "production_processing", "consumptions", "sample_requests", "boardline_qc_checks", "printing_qc_checks", "trucks", "dispatch_plans", "loading_slips", "material_visit", "invoices", "invoice_line_items", "gate_passes", "services", "npd", "php_item_master", "plate_item_master", "php_job_master", "plate_job_master", "php_loading_slips", "plate_loading_slips", "settings", "fixed_monthly_expenses", "fixed_daily_expenses", "audit_dashboard_snapshots", "audit_tally_vouchers", "physical_stock_sessions", "reel_stock_taker_logs"];
 
 app.post("/api/direct-credit-notes/:id/post", async (req, res) => {
   try {

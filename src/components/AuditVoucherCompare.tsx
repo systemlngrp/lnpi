@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { cn } from "../lib/utils";
 import { formatDate } from "../lib/serial";
 import { ExcelExport } from "./ExcelExport";
@@ -21,7 +21,7 @@ export type AppVoucherRow = {
   referenceKeys: string[];
 };
 
-type TallyVoucher = {
+export type TallyVoucher = {
   voucherType: string;
   voucherNumber: string;
   date: string;
@@ -43,9 +43,6 @@ type CompareRow = {
   difference: number | null;
   status: CompareStatus;
 };
-
-const HELPER_URL_STORAGE_KEY = "lnpi.auditHelperUrl";
-const DEFAULT_HELPER_URL = "http://127.0.0.1:8765";
 
 const STATUS_STYLES: Record<CompareStatus, string> = {
   MATCHED: "border-emerald-800 bg-emerald-50 text-emerald-700",
@@ -78,14 +75,10 @@ function narrationHasPhrase(text: string, phrase: string) {
   return new RegExp(`(^|[^a-z0-9])${escapeRegExp(normalizedPhrase)}($|[^a-z0-9/-])`).test(normalizeKey(text));
 }
 
-function getFinancialYearStart(today = new Date()) {
-  const year = today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
-  return `${year}-04-01`;
-}
-
-function toIsoDate(today = new Date()) {
-  const offset = today.getTimezoneOffset() * 60000;
-  return new Date(today.getTime() - offset).toISOString().slice(0, 10);
+function formatSyncTime(value: string) {
+  const parsed = new Date(value);
+  if (!value || Number.isNaN(parsed.getTime())) return value || "-";
+  return parsed.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit", hour12: true });
 }
 
 function isWithinRange(date: string, from: string, to: string) {
@@ -166,53 +159,39 @@ export function AuditVoucherCompare({
   label,
   voucherType,
   appRows,
+  tallyRows,
+  lastSyncedAt,
   onClose,
 }: {
   label: string;
   voucherType: AuditVoucherType;
   appRows: AppVoucherRow[];
+  /** Vouchers of this type saved by the Tally audit sync (audit_tally_vouchers table). */
+  tallyRows: TallyVoucher[];
+  lastSyncedAt: string;
   onClose: () => void;
 }) {
-  const [helperUrl, setHelperUrl] = useState(() => localStorage.getItem(HELPER_URL_STORAGE_KEY) || DEFAULT_HELPER_URL);
-  const [dateFrom, setDateFrom] = useState(getFinancialYearStart());
-  const [dateTo, setDateTo] = useState(toIsoDate());
-  const [tallyRows, setTallyRows] = useState<TallyVoucher[] | null>(null);
-  const [fetchedRange, setFetchedRange] = useState({ from: "", to: "" });
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  // Default to the range the Tally sync actually covers, so app records outside it are not
+  // reported as "not in Tally".
+  const syncedRange = useMemo(() => {
+    const dates = tallyRows.map((row) => String(row.date || "").slice(0, 10)).filter(Boolean).sort();
+    return { from: dates[0] || "", to: dates[dates.length - 1] || "" };
+  }, [tallyRows]);
+  const [dateFrom, setDateFrom] = useState(syncedRange.from);
+  const [dateTo, setDateTo] = useState(syncedRange.to);
   const [onlyIssues, setOnlyIssues] = useState(true);
   const [search, setSearch] = useState("");
 
-  const fetchFromTally = async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const base = helperUrl.trim().replace(/\/+$/, "") || DEFAULT_HELPER_URL;
-      localStorage.setItem(HELPER_URL_STORAGE_KEY, base);
-      const params = new URLSearchParams({ voucherType, dateFrom, dateTo });
-      const response = await fetch(`${base}/audit-dashboard/tally-vouchers?${params.toString()}`);
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok || !payload.ok) {
-        throw new Error(payload.error || `Helper returned HTTP ${response.status}`);
-      }
-      setTallyRows(Array.isArray(payload.vouchers) ? payload.vouchers : []);
-      setFetchedRange({ from: dateFrom, to: dateTo });
-    } catch (fetchError) {
-      const message = fetchError instanceof Error ? fetchError.message : String(fetchError);
-      setError(
-        message === "Failed to fetch"
-          ? `Could not reach the Tally Audit Helper at ${helperUrl}. Start tally_audit_dashboard_helper.py on the Tally PC and keep Tally open.`
-          : message
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
+  // The synced vouchers load after the panel opens; follow the synced range when it arrives.
+  useEffect(() => {
+    setDateFrom(syncedRange.from);
+    setDateTo(syncedRange.to);
+  }, [syncedRange.from, syncedRange.to]);
 
-  const compareRows = useMemo(
-    () => (tallyRows ? compareVouchers(appRows, tallyRows, fetchedRange.from, fetchedRange.to) : []),
-    [appRows, fetchedRange.from, fetchedRange.to, tallyRows]
-  );
+  const compareRows = useMemo(() => {
+    const tallyInRange = tallyRows.filter((row) => isWithinRange(row.date, dateFrom, dateTo));
+    return compareVouchers(appRows, tallyInRange, dateFrom, dateTo);
+  }, [appRows, dateFrom, dateTo, tallyRows]);
 
   const counts = useMemo(() => {
     const result: Record<CompareStatus, number> = { MATCHED: 0, "AMOUNT DIFF": 0, "NOT IN TALLY": 0, "NOT IN APP": 0 };
@@ -283,24 +262,22 @@ export function AuditVoucherCompare({
           To
           <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="mt-1 block rounded border-2 border-slate-900 px-2 py-1 text-xs font-bold" />
         </label>
-        <label className="text-[10px] font-black uppercase tracking-wide text-slate-600">
-          Tally Helper URL
-          <input value={helperUrl} onChange={(e) => setHelperUrl(e.target.value)} className="mt-1 block w-52 rounded border-2 border-slate-900 px-2 py-1 text-xs font-bold" />
-        </label>
         <button
           type="button"
-          onClick={fetchFromTally}
-          disabled={loading || !dateFrom || !dateTo}
-          className="rounded border-2 border-slate-900 bg-indigo-700 px-3 py-1.5 text-xs font-black uppercase text-white shadow-[2px_2px_0px_0px_rgba(15,23,42,1)] disabled:opacity-50"
+          onClick={() => {
+            setDateFrom(syncedRange.from);
+            setDateTo(syncedRange.to);
+          }}
+          className="rounded border-2 border-slate-900 bg-white px-2 py-1 text-[10px] font-black uppercase shadow-[2px_2px_0px_0px_rgba(15,23,42,1)]"
         >
-          {loading ? "Fetching from Tally..." : tallyRows ? "Re-fetch from Tally" : "Fetch Vouchers from Tally"}
+          Full Synced Range
         </button>
-        <span className="text-[10px] font-bold uppercase text-slate-500">App records: {appRows.length}</span>
+        <span className="text-[10px] font-bold uppercase text-slate-500">
+          App records: {appRows.length} | Tally vouchers synced: {tallyRows.length} | Last Tally sync: {formatSyncTime(lastSyncedAt)}
+        </span>
       </div>
 
-      {error ? <div className="border-b border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-800">{error}</div> : null}
-
-      {tallyRows ? (
+      {tallyRows.length > 0 ? (
         <>
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-3 py-2">
             {(Object.keys(counts) as CompareStatus[]).map((status) => (
@@ -308,7 +285,6 @@ export function AuditVoucherCompare({
                 {status}: {counts[status]}
               </span>
             ))}
-            <span className="text-[10px] font-bold uppercase text-slate-500">Tally vouchers: {tallyRows.length}</span>
             <div className="ml-auto flex items-center gap-2">
               <input
                 value={search}
@@ -381,7 +357,7 @@ export function AuditVoucherCompare({
         </>
       ) : (
         <div className="px-3 py-6 text-center text-xs font-bold uppercase text-slate-500">
-          Pick a date range and fetch vouchers from Tally to compare them with the app, one by one.
+          No {voucherType} vouchers synced from Tally yet. Run the Tally audit helper on the Tally PC; it saves every voucher here.
         </div>
       )}
     </section>
