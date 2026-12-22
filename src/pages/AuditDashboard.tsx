@@ -33,6 +33,7 @@ type AuditTallyVoucherRecord = {
   narration?: string;
   masterId?: string;
   guid?: string;
+  mrr?: string;
   amount?: number | string;
   fetchedAt?: string;
 };
@@ -347,6 +348,7 @@ export function AuditDashboard() {
             voucherNoKeys: [],
             narrationKeys: cleanKeys(entry.transactionNo && `LNPI MRR ${entry.transactionNo}`),
             referenceKeys: cleanKeys(entry.invoiceNo),
+            mrrKeys: cleanKeys(entry.transactionNo),
           }));
       case "consumptionValue":
         return materialIssues
@@ -407,6 +409,7 @@ export function AuditDashboard() {
             voucherNoKeys: cleanKeys(entry.debitNote),
             narrationKeys: cleanKeys(entry.transactionNo && `Debit Note against MRR ${entry.transactionNo}`),
             referenceKeys: cleanKeys(entry.transactionNo),
+            mrrKeys: cleanKeys(entry.transactionNo),
           }));
       default:
         return [];
@@ -429,6 +432,7 @@ export function AuditDashboard() {
         narration: String(record.narration || ""),
         masterId: String(record.masterId || ""),
         guid: String(record.guid || ""),
+        mrr: String(record.mrr || ""),
         amount: roundMoney(Number(record.amount || 0)),
       });
       grouped.set(record.voucherType, group);

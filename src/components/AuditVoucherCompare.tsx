@@ -19,6 +19,8 @@ export type AppVoucherRow = {
   narrationKeys: string[];
   /** Values our posting scripts write into the Tally REFERENCE field. */
   referenceKeys: string[];
+  /** MRR numbers (e.g. MI/26-27/00025) the Tally helper extracts from the voucher narration. */
+  mrrKeys?: string[];
 };
 
 export type TallyVoucher = {
@@ -30,6 +32,7 @@ export type TallyVoucher = {
   narration: string;
   masterId: string;
   guid: string;
+  mrr?: string;
   amount: number;
 };
 
@@ -101,6 +104,12 @@ function compareVouchers(appRows: AppVoucherRow[], tallyRows: TallyVoucher[], da
     for (const key of row.voucherNoKeys) {
       const index = takeFirst(byVoucherNo.get(normalizeKey(key)));
       if (index != null) return [index, "Voucher No"];
+    }
+    for (const mrr of row.mrrKeys || []) {
+      const key = normalizeKey(mrr);
+      if (!key) continue;
+      const index = tallyRows.findIndex((voucher, i) => !used.has(i) && normalizeKey(voucher.mrr) === key);
+      if (index >= 0) return [index, "MRR No"];
     }
     for (const phrase of row.narrationKeys) {
       const index = tallyRows.findIndex((voucher, i) => !used.has(i) && narrationHasPhrase(voucher.narration, phrase));
