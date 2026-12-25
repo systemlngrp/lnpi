@@ -4539,6 +4539,25 @@ async function initDb(retries = 5) {
         )
       `);
       await db.query(`
+        CREATE TABLE IF NOT EXISTS \`audit_tally_vouchers\` (
+          \`id\` VARCHAR(64) PRIMARY KEY,
+          \`voucherType\` VARCHAR(100) NOT NULL,
+          \`voucherNumber\` VARCHAR(255),
+          \`voucherDate\` VARCHAR(20),
+          \`reference\` VARCHAR(255),
+          \`party\` VARCHAR(255),
+          \`narration\` TEXT,
+          \`masterId\` VARCHAR(64),
+          \`guid\` VARCHAR(255),
+          \`mrr\` VARCHAR(100),
+          \`amount\` DECIMAL(15,2) NOT NULL DEFAULT 0,
+          \`fetchedAt\` VARCHAR(50),
+          \`updatedBy\` VARCHAR(255),
+          \`updateTimestamp\` VARCHAR(255),
+          KEY \`idx_audit_tally_vouchers_type_date\` (\`voucherType\`, \`voucherDate\`)
+        )
+      `);
+      await db.query(`
         CREATE TABLE IF NOT EXISTS \`fixed_monthly_expenses\` (
           \`id\` VARCHAR(36) PRIMARY KEY,
           \`fy\` VARCHAR(20) NOT NULL,
@@ -5396,6 +5415,7 @@ async function initDb(retries = 5) {
         { table: "fixed_daily_expenses", column: "totalAmount", type: "DECIMAL(15,2) NOT NULL DEFAULT 0" },
         { table: "fixed_daily_expenses", column: "updatedBy", type: "VARCHAR(255)" },
         { table: "fixed_daily_expenses", column: "updateTimestamp", type: "VARCHAR(255)" },
+        { table: "audit_tally_vouchers", column: "mrr", type: "VARCHAR(100)" },
         { table: "audit_dashboard_snapshots", column: "dateFrom", type: "VARCHAR(50) NOT NULL" },
         { table: "audit_dashboard_snapshots", column: "dateTo", type: "VARCHAR(50) NOT NULL" },
         { table: "audit_dashboard_snapshots", column: "invoiceValueTally", type: "DECIMAL(15,2) NOT NULL DEFAULT 0" },
@@ -7179,7 +7199,7 @@ app.get("/api/truck-status-logs", async (req, res) => {
     return res.status(500).json({ error: error.message });
   }
 });
-const entities = ["item_groups", "material_groups", "items", "materials", "tally_change_log", "indents", "indent_lines", "purchase_orders", "purchase_order_lines", "gate_entries", "gate_entry_photos", "material_in_packing_slips", "material_issues", "material_issue_lines", "material_issue_reel_lines", "material_returns", "material_return_lines", "material_return_reel_lines", "suppliers", "states", "units", "color_masters", "gst_rate_masters", "expense_masters", "companies", "machines", "orders", "orders_schedule", "realization_rate_chart", "material_in", "direct_credit_notes", "users", "productions", "production_processing", "consumptions", "sample_requests", "boardline_qc_checks", "printing_qc_checks", "trucks", "dispatch_plans", "loading_slips", "material_visit", "invoices", "invoice_line_items", "gate_passes", "services", "npd", "php_item_master", "plate_item_master", "php_job_master", "plate_job_master", "php_loading_slips", "plate_loading_slips", "settings", "fixed_monthly_expenses", "fixed_daily_expenses", "audit_dashboard_snapshots", "physical_stock_sessions", "reel_stock_taker_logs"];
+const entities = ["item_groups", "material_groups", "items", "materials", "tally_change_log", "indents", "indent_lines", "purchase_orders", "purchase_order_lines", "gate_entries", "gate_entry_photos", "material_in_packing_slips", "material_issues", "material_issue_lines", "material_issue_reel_lines", "material_returns", "material_return_lines", "material_return_reel_lines", "suppliers", "states", "units", "color_masters", "gst_rate_masters", "expense_masters", "companies", "machines", "orders", "orders_schedule", "realization_rate_chart", "material_in", "direct_credit_notes", "users", "productions", "production_processing", "consumptions", "sample_requests", "boardline_qc_checks", "printing_qc_checks", "trucks", "dispatch_plans", "loading_slips", "material_visit", "invoices", "invoice_line_items", "gate_passes", "services", "npd", "php_item_master", "plate_item_master", "php_job_master", "plate_job_master", "php_loading_slips", "plate_loading_slips", "settings", "fixed_monthly_expenses", "fixed_daily_expenses", "audit_dashboard_snapshots", "audit_tally_vouchers", "physical_stock_sessions", "reel_stock_taker_logs"];
 app.post("/api/direct-credit-notes/:id/post", async (req, res) => {
   try {
     const user = await getRequestUser(req);

@@ -188,6 +188,8 @@ export function MaterialInForm() {
   const [expenseIGST, setExpenseIGST] = useState<number | "">("");
   const [roundOff, setRoundOff] = useState<number | "">("");
   const [tdsAmount, setTdsAmount] = useState<number | "">("");
+  // Owner, 25-Dec-2026: Direct Service line entry takes GST % with the amount.
+  const [currentServiceGstRate, setCurrentServiceGstRate] = useState("");
 
   const [lines, setLines] = useState<MaterialLine[]>([]);
   const [currentItemId, setCurrentItemId] = useState("");
@@ -1209,7 +1211,7 @@ export function MaterialInForm() {
           ? { invoiceRateUsd: invoiceRateInput }
           : { invoiceRate: invoiceRateInput, rate: invoiceRateInput, value: invoiceRateInput }),
         actualQty: 1,
-        gstRate: 0,
+        gstRate: Number(currentServiceGstRate || 0),
         cgstRate: 0,
         sgstRate: 0,
         igstRate: 0,
@@ -1221,6 +1223,7 @@ export function MaterialInForm() {
 
       setLines((prev) => [...prev, newLine]);
       resetLineDrafts();
+      setCurrentServiceGstRate("");
       return;
     }
 
@@ -2937,6 +2940,7 @@ export function MaterialInForm() {
               className="border-2 border-black rounded p-2 text-black focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors bg-white w-full"
             />
           </div>
+          {!isDirectService ? <>
           <div className="flex flex-col space-y-1">
             <label className="font-bold text-black">Expense CGST</label>
             <input
@@ -2973,6 +2977,7 @@ export function MaterialInForm() {
               className="border-2 border-black rounded p-2 text-black focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 transition-colors bg-white w-full disabled:bg-slate-100 disabled:text-slate-500"
             />
           </div>
+          </> : null}
           <div className="flex flex-col space-y-1">
             <label className="font-bold text-black">Round Off</label>
             <input
@@ -2996,9 +3001,9 @@ export function MaterialInForm() {
               />
             </div>
           ) : null}
-          <div className="md:col-span-2 text-xs text-slate-600">
+          {!isDirectService ? <div className="md:col-span-2 text-xs text-slate-600">
             Expense GST follows the selected party supply type. For intrastate, CGST and SGST stay equal. For interstate, only IGST is allowed.
-          </div>
+          </div> : null}
           <div className="flex flex-col space-y-1 md:col-span-2">
             <label className="font-bold text-black">
               Supplier/Customer <span className="text-red-500">*</span>
@@ -3109,6 +3114,12 @@ export function MaterialInForm() {
                 className="border-2 border-black rounded p-[6px] text-black focus:outline-none focus:border-indigo-600 focus:ring-1 focus:ring-indigo-600 bg-white"
               />
             </div>
+            {isDirectService ? (
+              <div className="flex flex-col space-y-1 w-full md:w-44">
+                <label className="text-sm font-bold text-black">GST %</label>
+                <Select options={gstRateOptions} value={currentServiceGstRate} onChange={(value) => setCurrentServiceGstRate(String(value || ""))} placeholder="GST %" />
+              </div>
+            ) : null}
             <button type="button" onClick={handleAddLine} className="bg-black text-white p-[10px] rounded hover:bg-slate-800 transition">
               <Plus size={20} />
             </button>
