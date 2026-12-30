@@ -8867,6 +8867,14 @@ entities.forEach((entity) => {
         const user = await getRequestUser(req);
         const updatedBy = String(user?.email || user?.name || "").trim() || null;
         const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (req.body?.fromSheet === true) {
+          const [copied] = await db.query(
+            `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`sheetItemStatus\` = ? WHERE \`id\` = ?`,
+            [itemStatus, itemStatus, id]
+          );
+          if (copied.affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+          return res.json({ id, itemStatus });
+        }
         const [result] = await db.query(
           `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`itemStatusUpdatedBy\` = ?, \`itemStatusUpdatedAt\` = ? WHERE \`id\` = ?`,
           [itemStatus, updatedBy, updatedAt, id]

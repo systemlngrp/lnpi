@@ -10009,6 +10009,16 @@ entities.forEach(entity => {
         const updatedBy = String(user?.email || user?.name || "").trim() || null;
         const updatedAt = new Date().toISOString();
         // updateTimestamp is left alone: the NPD list sorts by it, and the row would jump to the top.
+        if (req.body?.fromSheet === true) {
+          // Value copied from the Google Sheet: remember it as the sheet's own value, so a
+          // later change in the sheet is still picked up by the sync.
+          const [copied] = await db.query(
+            `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`sheetItemStatus\` = ? WHERE \`id\` = ?`,
+            [itemStatus, itemStatus, id]
+          );
+          if ((copied as any).affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+          return res.json({ id, itemStatus });
+        }
         const [result] = await db.query(
           `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`itemStatusUpdatedBy\` = ?, \`itemStatusUpdatedAt\` = ? WHERE \`id\` = ?`,
           [itemStatus, updatedBy, updatedAt, id]
