@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Search, Download } from "lucide-react";
 import { Spinner } from "../components/Spinner";
 import { DataSummaryTiles } from "../components/DataSummaryTiles";
+import { ItemStatusSelect } from "../components/ItemStatusSelect";
 import { useAutoRefreshEffect } from "../hooks/useAutoRefresh";
 import { useData } from "../hooks/useData";
 import { useAuth } from "../auth/AuthContext";
@@ -65,6 +66,7 @@ export function NpdMaster() {
   const [searchInput, setSearchInput] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [pageSize, setPageSize] = useState(100);
+  const [itemStatusFilter, setItemStatusFilter] = useState("");
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [consumableDrafts, setConsumableDrafts] = useState<Record<string, boolean>>({});
   const [openingDrafts, setOpeningDrafts] = useState<Record<string, string>>({});
@@ -76,7 +78,12 @@ export function NpdMaster() {
   const [settings] = useData<Setting>("settings", []);
 
   const tableColumns = useMemo(
-    () => [...NPD_COLUMNS, { key: "consumable", label: "Consumable" }],
+    () => [
+      ...NPD_COLUMNS.flatMap((column) =>
+        column.key === "itemName" ? [column, { key: "itemStatus", label: "Active / Inactive" }] : [column]
+      ),
+      { key: "consumable", label: "Consumable" },
+    ],
     []
   );
 
@@ -101,6 +108,7 @@ export function NpdMaster() {
         });
         if (customSearchTerm) params.set("search", customSearchTerm);
         params.set("status", "all");
+        if (itemStatusFilter) params.set("itemStatus", itemStatusFilter);
 
         const response = await fetch(`/api/npd?${params.toString()}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -145,7 +153,7 @@ export function NpdMaster() {
         if (showLoader) setLoading(false);
       }
     },
-    [page, pageSize, searchTerm]
+    [page, pageSize, searchTerm, itemStatusFilter]
   );
 
   useEffect(() => {
@@ -316,6 +324,22 @@ export function NpdMaster() {
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <label className="flex items-center gap-2 text-xs font-black uppercase">
+              Active / Inactive
+              <select
+                value={itemStatusFilter}
+                onChange={(e) => {
+                  setPage(1);
+                  setItemStatusFilter(e.target.value);
+                }}
+                disabled={loading}
+                className="rounded border border-black bg-white px-2 py-1 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <option value="">All</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs font-black uppercase">
               Rows
               <select
                 value={pageSize}
@@ -429,7 +453,15 @@ export function NpdMaster() {
                                 : "whitespace-nowrap"
                             }`}
                           >
-                            {column.key === "opening" && canEditOpening ? (
+                            {column.key === "itemStatus" ? (
+                              <ItemStatusSelect
+                                entity="npd"
+                                id={row.id}
+                                itemName={String(row.itemName || row.id)}
+                                value={row.itemStatus}
+                                onSaved={() => loadRows(false)}
+                              />
+                            ) : column.key === "opening" && canEditOpening ? (
                               <div className="flex flex-col gap-1">
                                 <input
                                   type="number"
