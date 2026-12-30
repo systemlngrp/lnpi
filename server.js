@@ -201,7 +201,8 @@ const NPD_SYNC_HEADER_MAP = {
   "9003": "item9003",
   "9004": "item9004",
   Artwork: "artwork",
-  Spec: "spec"
+  Spec: "spec",
+  "Status": "sheetItemStatus"
 };
 const NPD_SYNC_REQUIRED_HEADERS = ["NPD ID"];
 const COMPANY_SYNC_HEADER_MAP = {
@@ -297,7 +298,8 @@ const PHP_ITEM_MASTER_HEADER_MAP = {
   "Calculated B GSM": "calculatedBGsm",
   "Calcuted B GSM": "calculatedBGsm",
   "Calculted B GSM": "calculatedBGsm",
-  "Hostinger Sync": "hostingerSync"
+  "Hostinger Sync": "hostingerSync",
+  "Status": "sheetItemStatus"
 };
 const PHP_ITEM_MASTER_REQUIRED_HEADERS = ["phpid"];
 const PLATE_ITEM_MASTER_HEADER_MAP = {
@@ -356,7 +358,8 @@ const PLATE_ITEM_MASTER_HEADER_MAP = {
   "Calculted B GSM": "calculatedBGsm",
   "Total Weight (Grams": "totalWeightGrams",
   "Total Weight (Grams)": "totalWeightGrams",
-  "Hostinger Sync": "hostingerSync"
+  "Hostinger Sync": "hostingerSync",
+  "Status": "sheetItemStatus"
 };
 const PLATE_ITEM_MASTER_REQUIRED_HEADERS = ["plateid"];
 const NPD_SYNC_NUMERIC_KEYS = /* @__PURE__ */ new Set([
@@ -426,6 +429,18 @@ const NPD_SYNC_NUMERIC_KEYS = /* @__PURE__ */ new Set([
   "overdues",
   "target"
 ]);
+const ITEM_STATUS_SCHEMA_COLUMNS = [
+  { column: "itemStatus", type: "VARCHAR(20) NOT NULL DEFAULT 'Active'" },
+  { column: "itemStatusUpdatedBy", type: "VARCHAR(255) NULL" },
+  { column: "itemStatusUpdatedAt", type: "VARCHAR(255) NULL" }
+];
+const ITEM_STATUS_TABLES = /* @__PURE__ */ new Set(["npd", "php_item_master", "plate_item_master"]);
+function parseItemStatus(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (normalized === "active") return "Active";
+  if (normalized === "inactive") return "Inactive";
+  return null;
+}
 const NPD_SCHEMA_COLUMNS = [
   ...[...new Set(Object.values(NPD_SYNC_HEADER_MAP))].map((column) => ({
     column,
@@ -434,6 +449,7 @@ const NPD_SCHEMA_COLUMNS = [
   { column: "consumable", type: "VARCHAR(10) NULL" },
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" },
   { column: "tallyStock", type: "DECIMAL(15,2) NULL" },
   { column: "tallyTimestamp", type: "VARCHAR(255) NULL" }
@@ -445,6 +461,7 @@ const PHP_ITEM_MASTER_SCHEMA_COLUMNS = [
   })),
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" }
 ];
 const PLATE_ITEM_MASTER_SCHEMA_COLUMNS = [
@@ -454,6 +471,7 @@ const PLATE_ITEM_MASTER_SCHEMA_COLUMNS = [
   })),
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" }
 ];
 const COMPANY_SCHEMA_COLUMNS = [
@@ -1015,8 +1033,10 @@ app.post("/api/npd-sync", async (req, res) => {
   const conn = await db.getConnection();
   try {
     await conn.beginTransaction();
+    const hasItemStatus = ITEM_STATUS_TABLES.has(config.table);
+    const itemStatusSelect = hasItemStatus ? ", `sheetItemStatus`, `itemStatusUpdatedAt`" : "";
     const [existingRows] = await conn.query(
-      config.table === "npd" ? `SELECT id, \`${config.idColumn}\` as syncId, \`erp\` as erp, \`manualOpeningOverride\` FROM \`${config.table}\`` : `SELECT id, \`${config.idColumn}\` as syncId FROM \`${config.table}\` WHERE \`${config.idColumn}\` IS NOT NULL AND TRIM(\`${config.idColumn}\`) <> ''`
+      config.table === "npd" ? `SELECT id, \`${config.idColumn}\` as syncId, \`erp\` as erp, \`manualOpeningOverride\`${itemStatusSelect} FROM \`${config.table}\`` : `SELECT id, \`${config.idColumn}\` as syncId${itemStatusSelect} FROM \`${config.table}\` WHERE \`${config.idColumn}\` IS NOT NULL AND TRIM(\`${config.idColumn}\`) <> ''`
     );
     const existingBySyncId = /* @__PURE__ */ new Map();
     const existingByBusinessKey = /* @__PURE__ */ new Map();
@@ -1045,6 +1065,16 @@ app.post("/api/npd-sync", async (req, res) => {
         };
         if (config.table === "npd" && Number(existing?.manualOpeningOverride) === 1) {
           delete payload.opening;
+        }
+        if (hasItemStatus) {
+          const incomingStatus = parseItemStatus(payload.sheetItemStatus);
+          delete payload.sheetItemStatus;
+          if (incomingStatus) {
+            payload.sheetItemStatus = incomingStatus;
+            const previousSheetStatus = parseItemStatus(existing?.sheetItemStatus);
+            const changedInSheet = previousSheetStatus ? previousSheetStatus !== incomingStatus : !stringOrEmpty(existing?.itemStatusUpdatedAt);
+            if (changedInSheet) payload.itemStatus = incomingStatus;
+          }
         }
         const columns = Object.keys(payload);
         const values = columns.map((column) => payload[column]);
@@ -1822,6 +1852,10 @@ async function fetchActiveNpdItems(db, options) {
   const offset = Number.isFinite(options?.offset) ? Math.max(0, Number(options?.offset)) : 0;
   const whereClauses = [syncStatusFilter];
   const params = [];
+  if (options?.itemStatus && npdColumns.has("itemStatus")) {
+    whereClauses.push("n.itemStatus = ?");
+    params.push(options.itemStatus);
+  }
   if (search) {
     const like = `%${search}%`;
     whereClauses.push(`(
@@ -5920,6 +5954,7 @@ const createHandlers = (tableName) => {
           const result = await fetchActiveNpdItems(db, {
             search,
             status,
+            itemStatus: parseItemStatus(req.query.itemStatus),
             limit: pageSize,
             offset: (page - 1) * pageSize,
             includeTotal: true
@@ -5984,6 +6019,12 @@ const createHandlers = (tableName) => {
           } else {
             data.mrrSubType = null;
           }
+        }
+        if (ITEM_STATUS_TABLES.has(tableName)) {
+          delete data.itemStatus;
+          delete data.itemStatusUpdatedBy;
+          delete data.itemStatusUpdatedAt;
+          delete data.sheetItemStatus;
         }
         if (tableName === "items") {
           delete data.receipt;
@@ -8815,6 +8856,37 @@ entities.forEach((entity) => {
   app.get(route, guard, handlers.getAll);
   app.post(route, guard, handlers.upsert);
   app.delete(`${route}/:id`, guard, handlers.delete);
+  if (ITEM_STATUS_TABLES.has(entity)) {
+    app.post(`${route}/:id/item-status`, guard, async (req, res) => {
+      try {
+        const id = String(req.params.id || "").trim();
+        const itemStatus = parseItemStatus(req.body?.itemStatus);
+        if (!id || !itemStatus) return res.status(400).json({ error: "Status must be Active or Inactive." });
+        const db = await getPool();
+        if (!db) return res.status(500).json({ error: "DB connection not available" });
+        const user = await getRequestUser(req);
+        const updatedBy = String(user?.email || user?.name || "").trim() || null;
+        const updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (req.body?.fromSheet === true) {
+          const [copied] = await db.query(
+            `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`sheetItemStatus\` = ? WHERE \`id\` = ?`,
+            [itemStatus, itemStatus, id]
+          );
+          if (copied.affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+          return res.json({ id, itemStatus });
+        }
+        const [result] = await db.query(
+          `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`itemStatusUpdatedBy\` = ?, \`itemStatusUpdatedAt\` = ? WHERE \`id\` = ?`,
+          [itemStatus, updatedBy, updatedAt, id]
+        );
+        if (result.affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+        return res.json({ id, itemStatus, itemStatusUpdatedBy: updatedBy, itemStatusUpdatedAt: updatedAt });
+      } catch (error) {
+        console.error(`[DB] Failed to update item status in ${entity}:`, error);
+        return res.status(500).json({ error: "Failed to update item status." });
+      }
+    });
+  }
 });
 app.post("/api/npd/:id/opening", requireAuth, async (req, res) => {
   try {

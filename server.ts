@@ -235,6 +235,7 @@ const NPD_SYNC_HEADER_MAP = {
   "9004": "item9004",
   Artwork: "artwork",
   Spec: "spec",
+  "Status": "sheetItemStatus",
 } as const;
 
 const NPD_SYNC_REQUIRED_HEADERS = ["NPD ID"] as const;
@@ -335,6 +336,7 @@ const PHP_ITEM_MASTER_HEADER_MAP = {
   "Calcuted B GSM": "calculatedBGsm",
   "Calculted B GSM": "calculatedBGsm",
   "Hostinger Sync": "hostingerSync",
+  "Status": "sheetItemStatus",
 } as const;
 
 const PHP_ITEM_MASTER_REQUIRED_HEADERS = ["phpid"] as const;
@@ -396,6 +398,7 @@ const PLATE_ITEM_MASTER_HEADER_MAP = {
   "Total Weight (Grams": "totalWeightGrams",
   "Total Weight (Grams)": "totalWeightGrams",
   "Hostinger Sync": "hostingerSync",
+  "Status": "sheetItemStatus",
 } as const;
 
 const PLATE_ITEM_MASTER_REQUIRED_HEADERS = ["plateid"] as const;
@@ -468,6 +471,24 @@ const NPD_SYNC_NUMERIC_KEYS = new Set([
   "target",
 ]);
 
+// Active/Inactive flag kept by people. It is separate from syncStatus, which only
+// says whether the row is still present in the Google Sheet. The last "Status" value
+// received from the sheet is kept in sheetItemStatus (see the header maps).
+const ITEM_STATUS_SCHEMA_COLUMNS: Array<{ column: string; type: string }> = [
+  { column: "itemStatus", type: "VARCHAR(20) NOT NULL DEFAULT 'Active'" },
+  { column: "itemStatusUpdatedBy", type: "VARCHAR(255) NULL" },
+  { column: "itemStatusUpdatedAt", type: "VARCHAR(255) NULL" },
+];
+
+const ITEM_STATUS_TABLES = new Set(["npd", "php_item_master", "plate_item_master"]);
+
+function parseItemStatus(value: any): "Active" | "Inactive" | null {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (normalized === "active") return "Active";
+  if (normalized === "inactive") return "Inactive";
+  return null;
+}
+
 const NPD_SCHEMA_COLUMNS: Array<{ column: string; type: string }> = [
   ...[...new Set(Object.values(NPD_SYNC_HEADER_MAP))].map((column) => ({
     column,
@@ -476,6 +497,7 @@ const NPD_SCHEMA_COLUMNS: Array<{ column: string; type: string }> = [
   { column: "consumable", type: "VARCHAR(10) NULL" },
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" },
   { column: "tallyStock", type: "DECIMAL(15,2) NULL" },
   { column: "tallyTimestamp", type: "VARCHAR(255) NULL" },
@@ -488,6 +510,7 @@ const PHP_ITEM_MASTER_SCHEMA_COLUMNS: Array<{ column: string; type: string }> = 
   })),
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" },
 ];
 
@@ -498,6 +521,7 @@ const PLATE_ITEM_MASTER_SCHEMA_COLUMNS: Array<{ column: string; type: string }> 
   })),
   { column: "syncSource", type: "VARCHAR(50) NULL" },
   { column: "syncStatus", type: "VARCHAR(20) DEFAULT 'active'" },
+  ...ITEM_STATUS_SCHEMA_COLUMNS,
   { column: "openingQty", type: "DECIMAL(15,2) DEFAULT 0" },
 ];
 
@@ -1175,10 +1199,12 @@ app.post("/api/npd-sync", async (req, res) => {
   try {
     await conn.beginTransaction();
 
+    const hasItemStatus = ITEM_STATUS_TABLES.has(config.table);
+    const itemStatusSelect = hasItemStatus ? ", `sheetItemStatus`, `itemStatusUpdatedAt`" : "";
     const [existingRows] = await conn.query(
       config.table === "npd"
-        ? `SELECT id, \`${config.idColumn}\` as syncId, \`erp\` as erp, \`manualOpeningOverride\` FROM \`${config.table}\``
-        : `SELECT id, \`${config.idColumn}\` as syncId FROM \`${config.table}\` WHERE \`${config.idColumn}\` IS NOT NULL AND TRIM(\`${config.idColumn}\`) <> ''`
+        ? `SELECT id, \`${config.idColumn}\` as syncId, \`erp\` as erp, \`manualOpeningOverride\`${itemStatusSelect} FROM \`${config.table}\``
+        : `SELECT id, \`${config.idColumn}\` as syncId${itemStatusSelect} FROM \`${config.table}\` WHERE \`${config.idColumn}\` IS NOT NULL AND TRIM(\`${config.idColumn}\`) <> ''`
     );
     const existingBySyncId = new Map<string, any>();
     const existingByBusinessKey = new Map<string, any>();
@@ -1209,6 +1235,20 @@ app.post("/api/npd-sync", async (req, res) => {
         };
         if (config.table === "npd" && Number(existing?.manualOpeningOverride) === 1) {
           delete payload.opening;
+        }
+        if (hasItemStatus) {
+          // Apply the sheet's Status only when it changed in the sheet, so that re-sending
+          // a row for another reason does not undo a status set in the app.
+          const incomingStatus = parseItemStatus(payload.sheetItemStatus);
+          delete payload.sheetItemStatus;
+          if (incomingStatus) {
+            payload.sheetItemStatus = incomingStatus;
+            const previousSheetStatus = parseItemStatus(existing?.sheetItemStatus);
+            const changedInSheet = previousSheetStatus
+              ? previousSheetStatus !== incomingStatus
+              : !stringOrEmpty(existing?.itemStatusUpdatedAt);
+            if (changedInSheet) payload.itemStatus = incomingStatus;
+          }
         }
 
         const columns = Object.keys(payload);
@@ -2106,7 +2146,7 @@ async function fetchLegacyItems(db: mysql.Pool) {
 
 async function fetchActiveNpdItems(
   db: mysql.Pool,
-  options?: { search?: string; limit?: number; offset?: number; includeTotal?: boolean; status?: "active" | "removed" | "all" }
+  options?: { search?: string; limit?: number; offset?: number; includeTotal?: boolean; status?: "active" | "removed" | "all"; itemStatus?: "Active" | "Inactive" | null }
 ) {
   const [npdColumnsRows] = await db.query("SHOW COLUMNS FROM `npd`");
   const npdColumns = new Set((npdColumnsRows as any[]).map((row) => String(row.Field || "").trim()));
@@ -2125,6 +2165,11 @@ async function fetchActiveNpdItems(
   const offset = Number.isFinite(options?.offset) ? Math.max(0, Number(options?.offset)) : 0;
   const whereClauses = [syncStatusFilter];
   const params: any[] = [];
+
+  if (options?.itemStatus && npdColumns.has("itemStatus")) {
+    whereClauses.push("n.itemStatus = ?");
+    params.push(options.itemStatus);
+  }
 
   if (search) {
     const like = `%${search}%`;
@@ -6576,6 +6621,7 @@ const createHandlers = (tableName: string) => {
           const result = await fetchActiveNpdItems(db, {
             search,
             status,
+            itemStatus: parseItemStatus(req.query.itemStatus),
             limit: pageSize,
             offset: (page - 1) * pageSize,
             includeTotal: true,
@@ -6648,6 +6694,14 @@ const createHandlers = (tableName: string) => {
           } else {
             data.mrrSubType = null;
           }
+        }
+
+        if (ITEM_STATUS_TABLES.has(tableName)) {
+          // Changed only through /:id/item-status, so saving an older copy of a row can't revert it.
+          delete data.itemStatus;
+          delete data.itemStatusUpdatedBy;
+          delete data.itemStatusUpdatedAt;
+          delete data.sheetItemStatus;
         }
 
         if (tableName === "items") {
@@ -9941,6 +9995,42 @@ entities.forEach(entity => {
   app.get(route, guard, handlers.getAll);
   app.post(route, guard, handlers.upsert);
   app.delete(`${route}/:id`, guard, handlers.delete);
+
+  if (ITEM_STATUS_TABLES.has(entity)) {
+    app.post(`${route}/:id/item-status`, guard, async (req, res) => {
+      try {
+        const id = String(req.params.id || "").trim();
+        const itemStatus = parseItemStatus(req.body?.itemStatus);
+        if (!id || !itemStatus) return res.status(400).json({ error: "Status must be Active or Inactive." });
+
+        const db = await getPool();
+        if (!db) return res.status(500).json({ error: "DB connection not available" });
+        const user = await getRequestUser(req);
+        const updatedBy = String(user?.email || user?.name || "").trim() || null;
+        const updatedAt = new Date().toISOString();
+        // updateTimestamp is left alone: the NPD list sorts by it, and the row would jump to the top.
+        if (req.body?.fromSheet === true) {
+          // Value copied from the Google Sheet: remember it as the sheet's own value, so a
+          // later change in the sheet is still picked up by the sync.
+          const [copied] = await db.query(
+            `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`sheetItemStatus\` = ? WHERE \`id\` = ?`,
+            [itemStatus, itemStatus, id]
+          );
+          if ((copied as any).affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+          return res.json({ id, itemStatus });
+        }
+        const [result] = await db.query(
+          `UPDATE \`${entity}\` SET \`itemStatus\` = ?, \`itemStatusUpdatedBy\` = ?, \`itemStatusUpdatedAt\` = ? WHERE \`id\` = ?`,
+          [itemStatus, updatedBy, updatedAt, id]
+        );
+        if ((result as any).affectedRows === 0) return res.status(404).json({ error: "Item not found." });
+        return res.json({ id, itemStatus, itemStatusUpdatedBy: updatedBy, itemStatusUpdatedAt: updatedAt });
+      } catch (error) {
+        console.error(`[DB] Failed to update item status in ${entity}:`, error);
+        return res.status(500).json({ error: "Failed to update item status." });
+      }
+    });
+  }
 });
 
 app.post("/api/npd/:id/opening", requireAuth, async (req, res) => {

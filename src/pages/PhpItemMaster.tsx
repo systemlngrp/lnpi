@@ -1,5 +1,7 @@
 import { SheetMasterPage } from "./SheetMasterPage";
 import { PHP_ITEM_MASTER_COLUMNS } from "../lib/sheetMasterConfigs";
+import { ItemStatusSelect } from "../components/ItemStatusSelect";
+import { normalizeItemStatus } from "../lib/itemStatus";
 import { useData } from "../hooks/useData";
 import { buildPhpPlateInventoryRows } from "../lib/phpPlateInventory";
 import type { LoadingSlip, Production } from "../types";
@@ -18,10 +20,19 @@ export function PhpItemMaster() {
       entity="php_item_master"
       columns={PHP_ITEM_MASTER_COLUMNS.filter((column) => !HIDDEN_PHP_ITEM_MASTER_COLUMNS.has(column.key))}
       editableColumns={["openingQty"]}
-      rowsOverride={buildPhpPlateInventoryRows(rows, jobs, [...standaloneLoadingSlips, ...commonLoadingSlips], "PHP")}
+      rowsOverride={buildPhpPlateInventoryRows(rows, jobs, [...standaloneLoadingSlips, ...commonLoadingSlips], "PHP").map((row: any) => ({
+        ...row,
+        itemStatus: normalizeItemStatus(row.itemStatus),
+      }))}
+      cellRenderers={{
+        itemStatus: (row) => (
+          <ItemStatusSelect entity="php_item_master" id={row.id} itemName={String(row.itemName || row.id)} value={row.itemStatus} />
+        ),
+      }}
       filters={[
         { key: "company", label: "Company", searchable: true },
         { key: "itemName", label: "Item", searchable: true, optionLabelKeys: ["itemName", "erpItemCode"], optionSearchKeys: ["masterItemNameErpCode"] },
+        { key: "itemStatus", label: "Active / Inactive" },
       ]}
       searchPlaceholder="Search PHP item master..."
     />

@@ -1,4 +1,4 @@
-import { KeyboardEvent, useMemo, useState } from "react";
+import { KeyboardEvent, ReactNode, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { ClientPagination } from "../components/ClientPagination";
 import { DataSummaryTiles } from "../components/DataSummaryTiles";
@@ -26,6 +26,7 @@ export function SheetMasterPage({
   filters = [],
   rowsOverride,
   editableColumns = [],
+  cellRenderers = {},
 }: {
   title: string;
   entity: string;
@@ -34,6 +35,7 @@ export function SheetMasterPage({
   filters?: SheetMasterFilter[];
   rowsOverride?: SheetMasterRow[];
   editableColumns?: string[];
+  cellRenderers?: Record<string, (row: SheetMasterRow) => ReactNode>;
 }) {
   const [rows, setRows] = useData<SheetMasterRow>(entity, []);
   const effectiveRows = rowsOverride || rows;
@@ -265,7 +267,9 @@ export function SheetMasterPage({
                       const isEditable = editableColumnSet.has(column.key);
                       return (
                         <td key={column.key} className="whitespace-nowrap border border-black px-3 py-2 align-top">
-                          {isEditable ? (
+                          {cellRenderers[column.key] ? (
+                            cellRenderers[column.key](row)
+                          ) : isEditable ? (
                             <input
                               type="number"
                               step="any"

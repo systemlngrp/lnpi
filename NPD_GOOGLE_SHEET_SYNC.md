@@ -40,6 +40,7 @@ Authentication for both endpoints uses the `x-npd-sync-secret` header.
 - Skips rows with blank `NPD ID`
 - Marks missing previously synced Google Sheet rows as `syncStatus = removed`
 - Keeps removed rows in MySQL for history
+- Copies the sheet's `Status` column (`Active` / `Inactive`) to `itemStatus` when that value changes in the sheet; re-sending a row with an unchanged `Status` keeps a status set in the app
 - Filters removed rows out of active `npd` reads
 - Supports reverse sync of the `Rate` column from LNPI to Google Sheet by matching `ERP`
 - Uses the latest approved LNPI order for each ERP
