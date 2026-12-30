@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { TableControls } from "../components/TableControls";
 const summaryRules = [
   "Each loading-slip row can now split loaded quantity by source: Job or Opening Stock.",
   "For job allocation, the app stores both Job ID and Job No in loading_slips JSON.",

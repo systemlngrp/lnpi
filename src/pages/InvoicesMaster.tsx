@@ -197,7 +197,7 @@ export function InvoicesMaster() {
         itemName: item?.name || "Unknown",
         erp: String((item as any)?.erp || "").trim(),
         slipNo: slip?.slipNo || "N/A",
-        truckNo: slip.truckNo || truck?.truckNo || "N/A",
+        truckNo: slip?.truckNo || truck?.truckNo || "N/A",
         qty: Number(line.qty || 0),
         rate: Number(line.rate || 0),
         gstRate: Number(line.gstRate || invoice.gstRate || 0),
@@ -309,7 +309,7 @@ export function InvoicesMaster() {
         if (itemFilter && !invoice.itemKeys.includes(itemFilter)) return false;
         if (!needle) return true;
         return (
-          invoice.invoiceNo.toLowerCase().includes(needle) ||
+          String(invoice.invoiceNo || "").toLowerCase().includes(needle) ||
           invoice.companyName.toLowerCase().includes(needle) ||
           invoice.itemSummary.toLowerCase().includes(needle) ||
           String(invoice.erpSummary || "").toLowerCase().includes(needle) ||
