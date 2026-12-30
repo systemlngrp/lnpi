@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -127,7 +128,9 @@ export function Layout() {
         </header>
         <div className="flex-1 overflow-auto bg-white">
           <div className="w-full py-4 px-2 sm:px-3 lg:px-4">
-            <Outlet />
+            <ErrorBoundary resetKey={`${location.pathname}${location.search}`}>
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </div>
       </main>
